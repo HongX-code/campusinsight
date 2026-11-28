@@ -193,18 +193,28 @@ def _seed(user: dict, today: dt.date) -> int:
 
 def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
               include_expired: bool = False, today: dt.date | None = None,
-              signals: dict | None = None) -> dict:
+              signals: dict | None = None, weights: dict[str, float] | None = None) -> dict:
     """对一批（notice, analysis）组合做推荐。
 
     notices 每项形如 {"id", "category", "publish_time", "created_at", "analysis"}。
     signals 可选，来自 interest.build_signals：{"engaged", "engaged_weights",
     "co_engaged", "popular"}。缺失时行为/协同两路自动归零，不影响可用性。
+    weights 可选，来自 persona.adapt_weights：按证据充足度自适应的五路权重。
+    传 None 时用模块默认 FUSION_WEIGHTS（对所有人都一样的那套）。
 
     返回 {"items": [...], "meta": {...}}，items 每项含 score/fit/fusion/why/factors/reasons。
     """
     today = today or dt.date.today()
     limit = max(1, min(20, int(limit or DEFAULT_LIMIT)))
     signals = signals or {}
+    # 五路权重：允许上层按用户证据量级替换；缺省时保持全局默认，行为可预测。
+    w = dict(FUSION_WEIGHTS)
+    if weights:
+        picked = {k: float(v) for k, v in weights.items() if k in FUSION_WEIGHTS}
+        if picked and all(v >= 0 for v in picked.values()):
+            total = sum(picked.values())
+            if total > 0:
+                w = {k: round(v / total, 4) for k, v in picked.items()}
     engaged = set(signals.get("engaged") or [])
     co_engaged = _norm_scores({int(k): float(v) for k, v in (signals.get("co_engaged") or {}).items()})
     popular = _norm_scores({int(k): float(v) for k, v in (signals.get("popular") or {}).items()})
@@ -286,12 +296,17 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
         pop = popular.get(nid, 0.0)
         content = cand["scored"]["fit"]
         fusion = (
-            FUSION_WEIGHTS["content"] * content
-            + FUSION_WEIGHTS["semantic"] * semantic
-            + FUSION_WEIGHTS["behavior"] * behavior
-            + FUSION_WEIGHTS["peer"] * peer
-            + FUSION_WEIGHTS["popular"] * pop
+            w["content"] * content
+            + w["semantic"] * semantic
+            + w["behavior"] * behavior
+            + w["peer"] * peer
+            + w["popular"] * pop
         )
+        # 哪一路"最能说明问题"：content 是必有的底分，只在其它信号都不突出时才当理由。
+        # 因此先看行为/协同/热度/语义里有没有明显高于一半的，没有才回落到内容匹配。
+        extras = {"semantic": semantic, "behavior": behavior, "peer": peer, "popular": pop}
+        marked = {k: v for k, v in extras.items() if v >= 0.5}
+        top_signal = max(marked, key=lambda k: marked[k]) if marked else "content"
         cand.update({
             "signals": {
                 "content": round(content, 4),
@@ -302,6 +317,7 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
                 "popular": pop,
             },
             "fusion": round(fusion, 4),
+            "top_signal": top_signal,
         })
 
     recalled.sort(key=lambda x: (-x["fusion"], x["notice"]["id"]))
@@ -363,6 +379,7 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
             "explore": cand.get("explore", 0.0),
             "value": cand.get("value", cand["fusion"]),
             "signals": cand["signals"],
+            "top_signal": cand.get("top_signal", "content"),
             "category": scored["category"],
             "why": _recall_reason(scored, user, cand["analysis"], signals, extra),
             "factors": scored["factors"],
@@ -391,7 +408,8 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
         "skipped": skipped,
         "cold_start": not _user_interests(user) and not engaged,
         "weights": {k: v for k, v in ((f["key"], f["weight"]) for f in (items[0]["factors"] if items else []))},
-        "fusion_weights": dict(FUSION_WEIGHTS),
+        "fusion_weights": dict(w),
+        "weights_adaptive": dict(w) != dict(FUSION_WEIGHTS),
         "signals": signals_meta,
         "algorithm": ALGORITHM_VERSION,
         "explore_bonus": EXPLORE_BONUS,

@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """业务自检的变异测试（mutation testing）：验证「103 项」不是装饰。
 
     python scripts/mutation_audit.py            # 人类可读报告
@@ -40,8 +40,8 @@ MUTATIONS: list[tuple[str, str, str, str, str]] = [
      "    db.execute(sql_delete(UserTask).where(UserTask.notice_id == notice_id))",
      "    pass  # MUTATION"),
     ("M5", "问答 top_k 不透传", "app/routers/ai.py",
-     "qa.answer(payload.query, corpus, top_k=payload.top_k)",
-     "qa.answer(payload.query, corpus, top_k=3)"),
+     "payload.query, corpus, top_k=payload.top_k, context=payload.context,",
+     "payload.query, corpus, top_k=3, context=payload.context,"),
     ("M6", "人工修正不再校验日期格式", "app/routers/notices.py",
      "if value and not is_iso_date(value):", "if False and value and not is_iso_date(value):"),
     ("M7", "新闻稿可加入待办 / 进入匹配", "app/routers/users.py",

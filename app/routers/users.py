@@ -12,6 +12,7 @@ from app.database.models import Notice, NoticeAnalysis, User, UserTask
 from app.serializers import TaskIn, TaskUpdate, UserIn, analysis_to_dict, task_to_dict
 from app.services.interest import build_signals, describe_signals
 from app.services.matcher import match_one
+from app.services.persona import adapt_weights, build_persona, describe as describe_persona
 from app.services.recommender import (
     ALGORITHM_VERSION,
     EXPLORE_BONUS,
@@ -21,6 +22,7 @@ from app.services.recommender import (
     pipeline,
     recommend,
 )
+from app.services.rerank import describe as describe_rerank, rerank
 from app.services.textutil import safe_iso_date
 
 router = APIRouter(prefix="/api", tags=["用户"])
@@ -181,8 +183,11 @@ def get_recommendations(
 
     # 行为 / 协同 / 热度信号来自待办表，现算不缓存；没有数据时自动降级为内容 + 语义两路
     signals = build_signals(db, user_id)
+    # 画像决定五路权重：只填了兴趣的新生与攒了 8 条待办的老用户，不该用同一套权重
+    profile = build_persona(user, signals)
+    weights = adapt_weights(profile)
     result = recommend(user, rows, limit=limit, include_expired=include_expired,
-                       signals=signals)
+                       signals=signals, weights=weights)
     # 补上展示所需的通知摘要字段；推荐位只给前 100 字，点开再看全文
     by_id = {r["id"]: r for r in rows}
     for item in result["items"]:
@@ -196,15 +201,38 @@ def get_recommendations(
         }
         analysis = row.get("analysis") or {}
         item["deadline"] = analysis.get("deadline")
+        item["title"] = row.get("title")
+        item["analysis"] = {
+            "deadline": analysis.get("deadline"),
+            "target": analysis.get("target"),
+            "materials": analysis.get("materials"),
+            "summary": (row.get("content") or "")[:120],
+        }
+    # AI 精排：模型只在已召回的候选里调整顺序并写一句理由；不可用或输出可疑时整段回退
+    refined = rerank(user, result["items"], persona=profile)
+    result["items"] = refined["items"]
+    for item in result["items"]:
+        reason = refined["reasons"].get(item["notice_id"])
+        if reason:
+            item["ai_reason"] = reason
+            # 精排生效时用模型/规则给的更贴切的一句替换模板文案
+            item["why"] = reason
     result["user"] = user
     result["signals_meta"] = describe_signals(signals)
+    result["persona"] = describe_persona(profile, weights)
+    result["rerank"] = {
+        "engine": refined["engine"],
+        "applied": bool(refined.get("applied")),
+        "note": refined.get("note"),
+    }
     return result
 
 
 @router.get("/recommendation-model")
 def recommendation_model():
-    """推荐模型说明：七因子 + 五路融合 + 五段流程 + 冷启动策略，界面可据此展示「算法怎么看」。"""
+    """推荐模型说明：七因子 + 五路融合 + 五段流程 + 画像自适应 + 精排守卫，界面可据此展示「算法怎么看」。"""
     from app.services.matcher import MATCH_THRESHOLD
+    from app.services.persona import BASE_WEIGHTS as PERSONA_BASE, MAX_RATIO, MIN_RATIO
     from app.services.recommender import DIVERSITY_LAMBDA, MAX_PER_CATEGORY
 
     return {
@@ -217,6 +245,18 @@ def recommendation_model():
         "diversity_lambda": DIVERSITY_LAMBDA,
         "explore_bonus": EXPLORE_BONUS,
         "fusion_weights": dict(FUSION_WEIGHTS),
+        "persona": {
+            "base_weights": dict(PERSONA_BASE),
+            "min_ratio": MIN_RATIO,
+            "max_ratio": MAX_RATIO,
+            "stages": [
+                "冷启动：兴趣与行为都没有，靠语义与全站热度排",
+                "兴趣驱动：有兴趣无行为，内容与语义主导",
+                "综合画像：有少量待办，行为路开始参与",
+                "行为驱动：待办 ≥3 条，行为与同侪主导",
+            ],
+        },
+        "rerank": describe_rerank(),
         "cold_start": "未填写兴趣且没有待办行为时，兴趣与协同两路归零，由适用对象、专业限制、时效与全站热度主导排序",
     }
 

@@ -169,11 +169,34 @@ def detect_domain(query: str) -> str:
 
 def detect_intent(query: str) -> str:
     """把口语问题归类到可结构化作答的意图，无法归类时走综合问答。"""
+    intents = detect_intents(query)
+    return intents[0] if intents else "general"
+
+
+def detect_intents(query: str) -> list[str]:
+    """识别一句话里的全部意图，按「在问句里出现的先后」排序。
+
+    一句话常同时问两件事：「国家奖学金的申请条件和截止时间」「讲座在哪、怎么报名」。
+    只取第一个意图会漏答后半句，用户还得再问一次。这里返回全部命中的意图，
+    主意图取**最先问到的那个**——「申请条件和截止时间」先答条件，
+    「截止时间和申请条件」先答截止，答案顺序跟人的提问顺序一致。
+    """
     q = query or ""
+    hits: list[tuple[int, str]] = []
     for key, pattern in INTENT_RULES:
-        if re.search(pattern, q):
-            return key
-    return "general"
+        m = re.search(pattern, q)
+        if m:
+            hits.append((m.start(), key))
+    hits.sort(key=lambda item: item[0])
+    ordered: list[str] = []
+    for _, key in hits:
+        if key not in ordered:
+            ordered.append(key)
+    # 「有哪些」只是问句的形状，不是问题本身：「需要哪些材料」问的是材料。
+    # 只有在没问到任何具体字段时，才把它当清单类问题。
+    if len(ordered) > 1 and "list" in ordered:
+        ordered = [k for k in ordered if k != "list"]
+    return ordered
 
 
 def _as_text(value) -> str:
@@ -411,6 +434,21 @@ def _list_values(value) -> list[str]:
     return [s] if s else []
 
 
+# 截止类型是抽取阶段的机器标签，只有这几种才适合直接给用户看。
+# 其它取值（例如上游解析失败留下的英文枚举）一律不展示，
+# 免得答案里冒出「截止 2026-12-08（explicit）」这种内部词汇。
+DEADLINE_KIND_TEXT = {
+    "异议截止", "报名截止", "征集截止", "申报截止", "报送截止", "提交截止",
+    "办理截止", "活动开始", "活动结束", "考试时间", "公示截止",
+}
+
+
+def _deadline_kind_text(kind) -> str:
+    """把 deadline_kind 转成可展示的中文短语；非白名单取值返回空串。"""
+    text = str(kind or "").strip()
+    return text if text in DEADLINE_KIND_TEXT else ""
+
+
 def _contact_text(value) -> str:
     if isinstance(value, dict):
         bits = _list_values(value.get("person"))
@@ -440,8 +478,54 @@ def _section_excerpt(content: str, keywords: tuple[str, ...], limit: int = 100) 
     return ""
 
 
+def _secondary_bits(h: dict, other: str) -> tuple[list[str], dict]:
+    """为「同一句话里的第二个问题」补一两句，避免只答前半句。
+
+    只补信息量明确的短字段（截止/地点/条件/材料/报名方式/联系方式），
+    不再展开成长段落——一条答案里塞两个大段会让人读不完。
+    """
+    bits: list[str] = []
+    used: dict[str, object] = {}
+    if other == "deadline":
+        d = str(h.get("deadline") or "").strip()
+        if d:
+            used["deadline"] = d
+            flag = "（已截止）" if d < dt.date.today().isoformat() else ""
+            bits.append(f"另：截止 {d}{flag}")
+    elif other == "condition":
+        conds = _list_values(h.get("conditions"))
+        if conds:
+            used["conditions"] = conds
+            bits.append("另：申请条件 " + "、".join(conds[:4]))
+    elif other == "materials":
+        mats = _list_values(h.get("materials"))
+        if mats:
+            used["materials"] = mats
+            bits.append("另：需提交 " + "、".join(mats[:4]))
+    elif other == "location":
+        loc = str(h.get("location") or "").strip() or _section_excerpt(
+            h.get("content", ""), ("地点", "场地", "教室", "会议室"))
+        if loc:
+            used["location"] = loc
+            bits.append("另：地点 " + loc)
+    elif other == "method":
+        method = str(h.get("apply_method") or "").strip() or _section_excerpt(
+            h.get("content", ""), ("报名方式", "报名方法", "申请方式", "参与方式"))
+        if method:
+            used["apply_method"] = method
+            bits.append("另：报名方式 " + method)
+    elif other == "contact":
+        contact = _contact_text(h.get("contact")) or _section_excerpt(
+            h.get("content", ""), ("联系方式", "联系人", "咨询电话", "联系电话"))
+        if contact:
+            used["contact"] = contact
+            bits.append("另：联系方式 " + contact)
+    return bits, used
+
+
 def _structured_answer(query: str, hits: list[dict], intent: str,
-                       open_expired: bool = False) -> tuple[str, list[dict]]:
+                       open_expired: bool = False,
+                       extra_intents: tuple[str, ...] = ()) -> tuple[str, list[dict]]:
     """用已落库的结构化字段组装答案；每个结论带可核对的 [n] 编号。"""
     lead = {
         "materials": "我查了已收录的通知，关于需要准备的材料，整理如下：",
@@ -496,7 +580,7 @@ def _structured_answer(query: str, hits: list[dict], intent: str,
             d = str(h.get("deadline") or "").strip()
             used["deadline"] = d
             bits.append(f"截止 {d}" if d else "原文未写明截止日期")
-            kind = str(h.get("deadline_kind") or "").strip()
+            kind = _deadline_kind_text(h.get("deadline_kind"))
             if d and kind:
                 bits[-1] += f"（{kind}）"
             start = str(h.get("registration_start") or h.get("start_time") or "").strip()
@@ -563,6 +647,19 @@ def _structured_answer(query: str, hits: list[dict], intent: str,
                 used["deadline"] = d
                 bits.append(f"截止 {d}")
 
+        # 一句话问了不止一件事时，把其余意图的短字段补在同一行，
+        # 用户不必为了「截止时间」再追问一次。主意图已经答过的字段不重复说。
+        for other in extra_intents:
+            if other == intent or other == "list":
+                continue
+            more, extra_used = _secondary_bits(h, other)
+            if not more:
+                continue
+            if set(extra_used) & set(used):
+                continue
+            bits.extend(more)
+            used.update(extra_used)
+
         lines.append(f"[{idx}]《{title}》：" + "；".join(bits) + "。")
         used_rows.append({"index": idx, "notice_id": h.get("id"), "fields": used})
 
@@ -605,20 +702,40 @@ def _base(query_terms: list[str], intent: str, started: float, **kwargs) -> dict
         "query_terms": query_terms,
         "intent": intent,
         "intent_label": INTENT_LABELS.get(intent, "综合问答"),
+        # 默认只回答了主意图；多意图分支会在调用处覆盖成完整列表
+        "intents": [intent],
         "answer_fields": [],
         "latency_ms": int((time.perf_counter() - started) * 1000),
         **kwargs,
     }
 
 
-def answer(query: str, notices: list[dict], top_k: int = 3) -> dict:
-    """返回 {answer, citations, mode, engine, hit, citation_ok, intent, answer_fields, ...}。"""
+def answer(query: str, notices: list[dict], top_k: int = 3, context: str = "") -> dict:
+    """返回 {answer, citations, mode, engine, hit, citation_ok, intent, answer_fields, ...}。
+
+    context 是上一轮的问题（可选）。用户追问常说「那材料呢」「这个在哪办」，
+    这类问句本身不含主题词，单独检索必然落空。带上上一轮的问题做拼接，
+    才能理解「那」指的是哪个通知——但只在问句确实缺主题时才用，
+    否则会把两个不同话题混进同一次检索。
+    """
     started = time.perf_counter()
     query_terms = sorted(_terms(query))[:12]
-    intent = detect_intent(query)
+    intents = detect_intents(query)
+    intent = intents[0] if intents else "general"
+    # 除主意图外的其它意图，用于在同一条答案里顺带回答后半句
+    extra_intents = tuple(i for i in intents[1:] if i != "list")
 
-    # 纯指代且没有具体名词：不猜、不编，明确请用户点名通知。
-    if DEICTIC_RE.match((query or "").strip()) and len(query_terms) <= 1:
+    # 追问：问句只由指代词+疑问构成时，借上一轮的问题补主语
+    followup = False
+    search_query = query
+    if context:
+        thin = DEICTIC_RE.match((query or "").strip()) or len(query_terms) <= 1
+        if thin:
+            search_query = f"{context} {query}"
+            followup = True
+
+    # 纯指代且没有具体名词、也没有上一轮可借：不猜、不编，明确请用户点名通知。
+    if not followup and DEICTIC_RE.match((query or "").strip()) and len(query_terms) <= 1:
         return _base(
             query_terms, intent, started,
             answer="请说明具体是哪一条通知，例如「数学建模竞赛需要提交哪些材料？」；"
@@ -633,7 +750,8 @@ def answer(query: str, notices: list[dict], top_k: int = 3) -> dict:
     # 「有哪些…可以报名」是先召回、再按日期剔除过期项；召回面要够宽，
     # 否则 top_k 命中的恰好都是过期通知时，过滤后只剩一两条，清单显得单薄。
     effective_k = max(limit_k, 12) if (recent_deadline or open_list) else limit_k
-    hits = retrieve(query, notices, top_k=effective_k)
+    # 追问时用拼接后的 search_query 检索与聚焦：光靠「那材料呢」检索不到任何东西
+    hits = retrieve(search_query, notices, top_k=effective_k)
     if recent_deadline:
         upcoming = _upcoming_by_deadline(query, notices, limit_k)
         if upcoming:
@@ -644,10 +762,11 @@ def answer(query: str, notices: list[dict], top_k: int = 3) -> dict:
             answer="已收录的通知中暂未找到相关信息。可以换一个关键词，或在「通知中心」中先录入相关通知。",
             citations=[], mode="no-hit", engine="rule", hit=False,
             citation_ok=True, fallback_reason="",
+            followup=followup,
         )
 
-    hits = _focus_hits(query, hits)
-    hits = _focus_exact(query, hits)
+    hits = _focus_hits(search_query, hits)
+    hits = _focus_exact(search_query, hits)
     # 同一份通知可能被重复录入（不同来源站各转一次），标题完全一致时只保留一条，
     # 否则清单里会出现两条一模一样的「研究生学术论坛」占掉两个名额。
     hits = _dedupe_titles(hits)
@@ -677,7 +796,9 @@ def answer(query: str, notices: list[dict], top_k: int = 3) -> dict:
                 hits = (live + stale)[:limit_k]
                 open_expired = not live
     citations = _citations(query, hits, intent)
-    context = "\n\n".join(
+    # 注意：这里的 snippets 是给大模型的原文片段，不要复用上面的 context 参数名，
+    # 否则会把「上一轮问题」覆盖掉，后续若再加追问逻辑就会读到错的变量。
+    snippets = "\n\n".join(
         f"[{i + 1}] 标题：{h.get('title','')}\n内容：{(h.get('content') or '')[:900]}\n"
         f"结构化字段：截止={h.get('deadline') or '未写明'}；"
         f"材料={'、'.join(_list_values(h.get('materials'))) or '未写明'}；"
@@ -693,7 +814,7 @@ def answer(query: str, notices: list[dict], top_k: int = 3) -> dict:
             reply = llm.chat(
                 [
                     {"role": "system", "content": QA_SYSTEM},
-                    {"role": "user", "content": f"【已知通知片段】\n{context}\n\n【用户问题】{query}"},
+                    {"role": "user", "content": f"【已知通知片段】\n{snippets}\n\n【用户问题】{query}"},
                 ],
                 temperature=0.2,
                 max_tokens=500,
@@ -706,12 +827,14 @@ def answer(query: str, notices: list[dict], top_k: int = 3) -> dict:
                     hit=True, citation_ok=ok,
                     fallback_reason="" if ok else note,
                     answer_fields=[],
+                    intents=[intent] + list(extra_intents),
                 )
             fallback_reason = note
         except Exception as exc:
             fallback_reason = f"大模型暂不可用，已使用结构化抽取回答：{str(exc)[:80]}"
 
-    text, used_rows = _structured_answer(query, hits, intent, open_expired=open_expired)
+    text, used_rows = _structured_answer(query, hits, intent, open_expired=open_expired,
+                                         extra_intents=extra_intents)
     ok, invalid, note = citation_check(text, len(citations))
     if invalid:
         # 结构化答案理论上不会越界；真出现时退回纯原文摘取，绝不带病输出。
@@ -725,4 +848,7 @@ def answer(query: str, notices: list[dict], top_k: int = 3) -> dict:
         answer=text, citations=citations, mode="structured", engine="rule",
         hit=True, citation_ok=ok, fallback_reason=fallback_reason,
         answer_fields=used_rows,
+        intents=[intent] + list(extra_intents),
+        # 让前端能说明「这条回答是按上一问的范围理解的」
+        followup=followup,
     )

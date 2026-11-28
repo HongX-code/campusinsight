@@ -381,20 +381,25 @@ C1—C11 校验结果，全程不写入数据库。
 三级结论：`match`（符合）、`maybe`（可能符合，存在未明确的资格项或兴趣不相关）、`no`（暂不符合，有硬性冲突）。
 硬冲突时分数会被一并压到阈值以下，不会出现"高分但不符合"的矛盾展示。`reasons` 每条都指向具体判断依据，前端不可省略。
 
-推荐位是**五段式**编排（召回 → 画像 → 五路融合 → 探索 → MMR 重排）。`signals` 把五路信号逐项拆开，
-`fusion` 是加权结果、`explore` 是探索加成、`value` 是重排前得分；`why` 是「为什么推给你」的一句话，
-`meta.skipped` 给出每条没推的原因计数，`meta.signals` 是画像摘要：
+推荐位是**五段式 + 两级个性化**编排（召回 → 画像 → 五路融合 → 探索 → MMR 重排 → AI 精排）。
+`signals` 把五路信号逐项拆开，`fusion` 是加权结果、`explore` 是探索加成、`value` 是重排前得分；
+`why` 是「为什么推给你」的一句话（有 AI 精排时按模型给出的理由，`ai_reason` 保留同值），
+`meta.skipped` 给出每条没推的原因计数，`meta.signals` 是画像摘要，`persona` 是自适应权重，
+`rerank` 是精排结果与降级说明：
 
 ```json
 {
   "user": { "id": 1, "name": "张同学" },
   "items": [
     { "notice_id": 42, "score": 94, "fit": 0.9569, "category": "科研项目",
-      "fusion": 0.7312, "explore": 0.0, "value": 0.7312,
+      "fusion": 0.7312, "explore": 0.0, "value": 0.7312, "top_signal": "behavior",
       "signals": { "content": 0.95, "semantic": 0.46, "cosine": 0.139,
                    "behavior": 0.97, "peer": 0.0, "popular": 0.0 },
-      "why": "你关注「科研项目」，且 3 天内截止",
-      "notice": { "id": 42, "title": "…", "category": "科研项目" },
+      "why": "你加入过「科研项目」方向的待办，这条同属一类",
+      "ai_reason": "你加入过「科研项目」方向的待办，这条同属一类",
+      "notice": { "id": 42, "title": "…", "category": "科研项目",
+                  "deadline": "2026-12-01", "target": ["本科生"],
+                  "materials": ["申报书"], "summary": "…" },
       "deadline": "2026-12-01",
       "factors": [ "…" ], "reasons": [ "…" ] }
   ],
@@ -405,26 +410,59 @@ C1—C11 校验结果，全程不写入数据库。
                  "vetoed": 6, "duplicate": 2 },
     "cold_start": "…", "weights": { "target": 0.28, "…": "…" },
     "algorithm": "fusion-v2", "explore_bonus": 0.035,
-    "fusion_weights": { "content": 0.54, "semantic": 0.22, "behavior": 0.12,
-                        "peer": 0.06, "popular": 0.06 },
+    "weights_adaptive": true,
+    "fusion_weights": { "content": 0.4529, "semantic": 0.225, "behavior": 0.1964,
+                        "peer": 0.0828, "popular": 0.043 },
     "signals": { "engaged": 4, "co_engaged": 0, "popular": 0,
                  "semantic_centroid_terms": ["科研项目", "信息管理与信息系统"],
                  "explored": ["志愿服务"] }
   },
+  "persona": {
+    "stage": "behavior", "stage_label": "行为驱动",
+    "interest_count": 2, "engaged_count": 4, "peer_users": 0,
+    "top_categories": ["学科竞赛", "志愿服务", "科研项目"],
+    "weights": { "content": 0.4529, "semantic": 0.225, "behavior": 0.1964,
+                 "peer": 0.0828, "popular": 0.043 },
+    "note": "已积累 4 条待办行为，优先按你实际办过的事情排序"
+  },
+  "rerank": { "engine": "rule", "applied": false,
+              "note": "大模型未配置或暂不可用，使用规则排序与规则理由" },
   "signals_meta": { "engaged": 4, "co_engaged": 0, "popular": 0,
                     "peer_users": 0, "half_life_days": 90.0 }
 }
+```
 
 五路信号的技术实现与降级方式：
 
 | 信号 | 技术 | 说明 |
 | --- | --- | --- |
-| `content` | 七因子加权 `fit` | 适用对象与硬条件决定主导权重（0.54） |
+| `content` | 七因子加权 `fit` | 适用对象与硬条件决定主导权重（基准 0.54） |
 | `semantic` | 纯标准库 TF-IDF + 稀疏余弦 | 余弦除以参照值 0.30 截断到 1.0；无 numpy、无 embedding 服务，离线可用 |
 | `behavior` | 待办行为 90 天半衰期衰减 | 用户真正点过的比自填兴趣更可信 |
 | `peer` | 其他用户待办集合交集计数 | 同侪协同，冷启动补充 |
 | `popular` | 加入待办人数对数平滑 | 线性归一会在「只有 1 人加入」时给满分热度 |
-```
+
+`fusion_weights` 返回的是**本次实际使用**的权重（可能已被画像自适应调整），基准值见
+`/api/recommendation-model` 的 `fusion`。`meta.weights_adaptive=true` 表示这次不是基准权重，
+界面上要说明"权重按你的证据量级调整过"，否则用户会以为别人看到的顺序也和自己一样。
+
+画像阶段（`services/persona.py`）四档，按证据量级判定、每路裁剪到基准 40%~160% 后归一化：
+
+| 阶段 | 判定 | 权重倾向 |
+| --- | --- | --- |
+| `cold` 冷启动 | 无兴趣、无待办 | 语义 1.1×、热度 1.45×、行为 0.4× |
+| `interest` 兴趣驱动 | 只填了兴趣 | 内容 1.12×、语义 1.15×、行为 0.55× |
+| `balanced` 综合画像 | 1~2 条待办 | 行为 1.25×、同学 1.1×、内容 0.95× |
+| `behavior` 行为驱动 | ≥3 条待办 | 行为 1.6×、同学 1.35×、内容 0.82×、热度 0.7× |
+
+AI 精排（`services/rerank.py`）只在**前 8 条候选**上调整顺序并写一句 ≤30 字的理由，三条硬守卫：
+
+1. 模型不可用（`LLM_READY=false`）→ 整段退回规则理由，`engine="rule"`、`applied=false`；
+2. 返回的编号不在候选集合内 → 整段丢弃，`note` 注明疑似幻觉，绝不采用；
+3. 返回条数不足候选半数 → 整段丢弃（只挑几条等于擅自缩减推荐范围）。
+
+模型没点到的候选按原顺序补在后面，一条都不丢。规则理由的措辞与信号来源严格对应：没有行为数据时
+只说"与你填写的兴趣方向接近"，不会说"你处理过的通知"。
 
 ## 7. 待办
 
@@ -441,11 +479,18 @@ C1—C11 校验结果，全程不写入数据库。
 | --- | --- | --- |
 | POST | `/api/qa/ask` | 基于已收录通知回答问题 |
 
-请求：
+请求（`context` 可选，传上一轮的问题即可支持追问）：
 
 ```json
-{ "query": "数学建模竞赛需要提交哪些材料？", "top_k": 3 }
+{
+  "query": "那截止时间呢？",
+  "top_k": 3,
+  "context": "数学建模竞赛需要提交哪些材料？"
+}
 ```
+
+`context` 只在问句本身缺主题词（如「那材料呢」「这个在哪办」）时才参与检索，否则会污染原查询。
+应答里 `followup=true` 表示这次是按上一问的范围理解的，界面必须如实提示用户。
 
 响应：
 
@@ -459,6 +504,8 @@ C1—C11 校验结果，全程不写入数据库。
       "title": "关于举办2026年武汉理工大学数学建模竞赛…",
       "snippet": "报名表、个人简历各一份，团队作品说明于截止日期前一并上传系统",
       "source_url": "https://jwc.whut.edu.cn/tzgg/20261028-mcm.html",
+      "category": "学科竞赛",
+      "deadline": "2026-11-20",
       "score": 42.5
     }
   ],
@@ -471,6 +518,8 @@ C1—C11 校验结果，全程不写入数据库。
   "query_terms": ["数学", "建模", "竞赛", "提交", "材料"],
   "intent": "materials",
   "intent_label": "查提交材料",
+  "intents": ["materials", "deadline"],
+  "followup": false,
   "answer_fields": [
     {"index": 1, "notice_id": 1,
      "fields": {"materials": ["报名表", "个人简历", "作品说明"], "deadline": "2026-11-20"}}
@@ -480,7 +529,12 @@ C1—C11 校验结果，全程不写入数据库。
 }
 ```
 
+`intents` 按问句里出现的先后排列，第一个是主意图（决定答案主结构），其余用「另：…」补一句短字段，
+补答时按字段去重——「申请条件和截止时间」不会出现两遍截止日期。「有哪些」只是问句形状：多意图时降权，
+但纯粹的「有哪些竞赛可以报名」仍按清单处理。
+
 `hit=false` 表示语料中没有相关内容，此时 `answer` 明确告知"未收录"，不生成推测性回答。
+`citation[].category` 与 `citation[].deadline` 让前端无需回查就能在引用卡片上标出「已截止」。
 `mode` 取值：`llm`（大模型生成，带引用）、`structured`（结构化字段组装，默认）、
 `extractive`（无结构化字段时的原文摘取兜底）、`clarify`（纯指代、需点名通知）、`no-hit`（拒答）。
 `engine` 取值：`llm` / `rule`，用于前端显示当前回答引擎。

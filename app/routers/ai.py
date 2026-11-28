@@ -113,7 +113,9 @@ def ask(payload: AskIn, db: Session = Depends(get_db)):
             "contact": a.get("contact", {}),
             "evidence": a.get("evidence", {}),
         })
-    result = qa.answer(payload.query, corpus, top_k=payload.top_k)
+    result = qa.answer(
+        payload.query, corpus, top_k=payload.top_k, context=payload.context,
+    )
     result["corpus_size"] = len(corpus)
     result["structured_corpus"] = sum(
         1 for x in corpus if x["materials"] or x["conditions"] or x["deadline"]

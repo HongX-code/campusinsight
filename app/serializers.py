@@ -173,6 +173,9 @@ class TaskUpdate(BaseModel):
 class AskIn(BaseModel):
     query: str = Field(min_length=1, max_length=300)
     top_k: int = Field(default=3, ge=1, le=10)
+    # 上一轮的问题，用于「那材料呢」「这个在哪办」这类追问补主语。
+    # 不传也能正常回答，只是追问无法消解指代。
+    context: str = Field(default="", max_length=300)
 
 
 class PreviewIn(BaseModel):
