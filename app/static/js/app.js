@@ -25,6 +25,9 @@ const state = {
   renderedAt: {},
   asking: false,
   lastQuestion: "",
+  /* 上一轮「带主题」的问题。追问（「那材料呢」「这个在哪办」）本身没有主题词，
+     后端需要靠它消解指代，所以只记住问到了具体通知的那一次，不被追问覆盖。 */
+  prevQuestion: "",
   qaTab: "chat",
   pwa: {},
   /* 多端接入与冲突治理的视图状态 */
@@ -1331,6 +1334,11 @@ const FACTOR_SHORT = {
   target: "适用对象", major: "专业限制", interest: "兴趣方向",
   condition: "硬性条件", urgency: "时效紧迫", freshness: "内容新鲜", quality: "信息完整",
 };
+/* 问答意图的短标签：一句话问了两件事时，页脚要能并排列出「条件 · 截止」 */
+const INTENT_SHORT = {
+  materials: "材料", deadline: "截止", condition: "条件", contact: "联系方式",
+  location: "地点", method: "报名方式", list: "清单", general: "综合",
+};
 function factorChips(factors) {
   if (!Array.isArray(factors) || !factors.length) return "";
   const keep = factors.filter((f) => f.state === "bad" || f.contribution >= 0.06);
@@ -1360,10 +1368,18 @@ async function loadRecommendations(u) {
     if (sig.engaged) used.push(`${sig.engaged} 条待办做画像`);
     if (sig.semantic_centroid_terms) used.push("语义兴趣向量");
     if (sig.peer_users) used.push(`${sig.peer_users} 位同学的行为`);
+    /* 画像阶段与精排来源也要说清楚：权重按人调整过、理由是大模型写还是规则写的。
+       这两件事直接影响"为什么我看到的顺序和别人不同"，不能藏起来。 */
+    const pn = d.persona || {};
+    const per = pn.stage_label ? `，画像阶段：${pn.stage_label}` : "";
+    const rk = d.rerank || {};
+    const rr = rk.engine === "llm" ? "，AI 精排" : "，规则排序";
     $("#recoMeta").textContent =
       `从 ${meta.candidate_total || 0} 条里筛出 ${meta.recalled || 0} 条候选`
       + (used.length ? `，融合 ${used.join("、")}` : "，按内容与时效排序")
-      + `，取前 ${items.length} 条`;
+      + `，取前 ${items.length} 条`
+      + per
+      + rr;
     $("#recoList").innerHTML = items.map((r, i) => {
       const score = Math.max(5, Math.min(98, r.score));
       const cat = esc(r.category || "");
@@ -1415,12 +1431,23 @@ async function toggleRecoExplain() {
       const rows = (d.factors || []).map(bar).join("");
       const fusion = (d.fusion || []).map(bar).join("");
       const pipe = (d.pipeline || []).map((s) => `<li>${esc(s)}</li>`).join("");
+      /* 画像自适应：同一套算法对不同人给不同权重，必须交代清楚，
+         否则用户会以为"别人看到的顺序跟我一样"。 */
+      const pn = d.persona || {};
+      const stages = (pn.stages || []).map((s) => `<li>${esc(s)}</li>`).join("");
+      const rk = d.rerank || {};
+      const guards = (rk.guards || []).map((s) => `<li>${esc(s)}</li>`).join("");
       box.innerHTML = `<div class="rx-title">五段式推荐流程</div>
         <ol class="rx-pipe">${pipe}</ol>
         <div class="rx-title">第一步：内容七因子加权（满分 98，${d.threshold} 分以上判为符合）</div>
         ${rows}
         <div class="rx-title">第二步：五路信号融合（最终排序得分）</div>
         ${fusion}
+        ${stages ? `<div class="rx-title">第三步：按你的证据量级自适应（每路权重可压到基准的 ${Math.round((pn.min_ratio || 0.4) * 100)}%，最多放大到 ${Math.round((pn.max_ratio || 1.6) * 100)}%）</div>
+        <ol class="rx-pipe">${stages}</ol>` : ""}
+        ${guards ? `<div class="rx-title">第四步：AI 精排只调顺序，不编造候选</div>
+        <ol class="rx-pipe">${guards}</ol>
+        <div class="rx-note">${esc(rk.fallback || "")}</div>` : ""}
         <div class="rx-note">${esc(d.cold_start || "")}</div>`;
       box.dataset.loaded = "1";
     } catch (e) {
@@ -1559,6 +1586,9 @@ async function askQuestion() {
   if (!q || state.asking) return;
   state.asking = true;
   state.lastQuestion = q;
+  /* 追问补主语：把上一轮的问题一起送过去，后端才能消解「那」「这个」。
+     上一轮本身也是追问时不覆盖 prevQuestion，让主语一路指回真正带主题的那一问。 */
+  const askContext = state.prevQuestion;
   input.value = "";
   $("#qaSend").disabled = true;
 
@@ -1576,7 +1606,11 @@ async function askQuestion() {
   if (qaWrap) qaWrap.classList.add("chat-active");
 
   try {
-    const d = await api("/api/qa/ask", { method: "POST", body: { query: q }, timeout: 75000 });
+    const d = await api("/api/qa/ask", {
+      method: "POST",
+      body: { query: q, ...(askContext ? { context: askContext } : {}) },
+      timeout: 75000,
+    });
     const cites = (d.citations || []).map((c) => `
       <div class="cite" onclick="openNotice(${c.notice_id})">
         <b>[${c.index}]</b>
@@ -1593,15 +1627,27 @@ async function askQuestion() {
       ? `<div class="ans-warn">${esc(d.fallback_reason)}</div>` : "";
     const citeWarn = d.engine === "llm" && d.citation_ok === false && !d.fallback_reason
       ? `<div class="ans-warn">回答未标注来源编号，请以下方引用列表为准核对原文。</div>` : "";
+    /* 一句话问了不止一件事时，页脚如实列出回答了哪几问，
+       用户一眼能判断"我问的两件事是不是都答了"。 */
+    const intents = (d.intents || []).filter(Boolean);
+    const intentText = intents.length > 1
+      ? intents.map((k) => esc(INTENT_SHORT[k] || k)).join(" · ")
+      : (d.intent_label ? esc(d.intent_label) : "");
     const foot = `<div class="ans-foot">
         <span class="ans-engine ${esc(d.engine || "rule")}">${engineLabel}</span>
-        ${d.intent_label ? `<span class="ans-intent">${esc(d.intent_label)}</span>` : ""}
+        ${intentText ? `<span class="ans-intent">${intentText}</span>` : ""}
       </div>`;
+    /* 追问是按上一问的范围理解的，必须明说，否则用户以为系统在乱答 */
+    const followWarn = d.followup && askContext
+      ? `<div class="ans-warn">这是对上一条问题「${esc(askContext)}」的追问，回答范围沿用那条通知。如换了话题，请把通知名称一起说出来。</div>` : "";
     const fieldsHtml = renderAnswerFields(d.answer_fields, d.citations);
     const fuHtml = renderFollowups(q);
     const answerHtml = esc(d.answer).replace(/\n/g, "<br/>");
-    $("#pending").innerHTML = `<div class="bubble answer">${answerHtml}${warn}${citeWarn}${fieldsHtml}${cites ? `<div class="cites">${cites}</div>` : ""}${foot}${fuHtml}</div>`;
+    $("#pending").innerHTML = `<div class="bubble answer">${answerHtml}${followWarn}${warn}${citeWarn}${fieldsHtml}${cites ? `<div class="cites">${cites}</div>` : ""}${foot}${fuHtml}</div>`;
     loadAiStatus(true);
+    /* 只有真正答到内容时才记住这一问作为下一轮的语境；
+       没命中的问题记下来会把后续追问带进沟里。 */
+    if (d.hit) state.prevQuestion = q;
   } catch (e) {
     $("#pending").innerHTML = `<div class="bubble error-bubble">抱歉，问答服务暂时不可用：${esc(e.message)}
       <button class="btn ghost sm" onclick="askQuestionRetry()">重试</button></div>`;

@@ -913,6 +913,141 @@ def main() -> int:
               and all("fusion" in i for i in _sig_items),
               f"items={len(_sig_items)} 首条信号={( _sig_items[0].get('signals') if _sig_items else None)}")
 
+        from app.services.persona import BASE_WEIGHTS as _pbase, adapt_weights as _padapt
+        from app.services.persona import build_persona as _pbuild
+        from app.services.rerank import describe as _rdesc, rerank as _rerank
+
+        _cold = _pbuild({"id": 9101, "grade": "", "major": "", "interests": []}, {})
+        _hot = _pbuild({"id": 9102, "grade": "大三", "major": "信息管理与信息系统",
+                        "interests": ["竞赛"]},
+                       {"engaged": [1, 2, 3, 4], "engaged_weights": {1: 0.9, 2: 0.8, 3: 0.7, 4: 0.6},
+                        "co_engaged": {9: 2}, "popular": {1: 3}, "peer_users": 2,
+                        "category_weights": {"科研项目": 1.7}})
+        _w_cold = _padapt(_cold)
+        _w_hot = _padapt(_hot)
+        check("画像按证据充足度自适应五路权重且总和仍为 1",
+              _cold["stage"] == "cold" and _hot["stage"] == "behavior"
+              and abs(sum(_w_cold.values()) - 1.0) < 1e-6
+              and abs(sum(_w_hot.values()) - 1.0) < 1e-6
+              and _w_hot["behavior"] > _w_cold["behavior"]
+              and len(_w_cold) == len(_pbase),
+              f"cold={_w_cold} hot={_w_hot}")
+
+        check("冷启动阶段把权重让给语义与全站热度",
+              _w_cold["popular"] > _pbase["popular"] * 1.2
+              and _w_cold["behavior"] < _pbase["behavior"]
+              and _w_cold["semantic"] >= _pbase["semantic"],
+              f"cold={_w_cold} base={_pbase}")
+
+        _rule_out = _rerank({"id": 9103, "grade": "大三", "major": "信息管理与信息系统",
+                             "interests": ["竞赛"]}, _sig_items[:2], persona=_cold)
+        check("精排在模型不可用时退回规则理由并如实标注",
+              _rule_out["engine"] == "rule" and _rule_out["applied"] is False
+              and bool(_rule_out["reasons"]) and bool(_rule_out["note"])
+              and len(_rule_out["items"]) == len(_sig_items[:2]),
+              f"engine={_rule_out['engine']} note={_rule_out['note']}")
+
+        class _FakeLLM:
+            ready = True
+
+            def __init__(self, payload):
+                self.payload = payload
+
+            def chat_json(self, messages, **kwargs):
+                return self.payload
+
+        import app.services.rerank as _rr
+        _real_llm = _rr.llm
+        try:
+            _ids = [it["notice_id"] for it in _sig_items[:2]]
+            _rr.llm = _FakeLLM({"order": [99, _ids[0]], "reasons": {str(_ids[0]): "编造的编号"}})
+            _bad = _rr.rerank({"id": 9104, "grade": "大三", "major": "信息管理",
+                               "interests": ["竞赛"]}, _sig_items[:2], persona=_hot)
+            _rr.llm = _FakeLLM({"order": [2, 1],
+                                "reasons": {"1": "你做过大创，这条是结题验收",
+                                            "2": "3 天后截止，材料还没交"}})
+            _good = _rr.rerank({"id": 9105, "grade": "大三", "major": "信息管理",
+                                "interests": ["竞赛"]}, _sig_items[:2], persona=_hot)
+        finally:
+            _rr.llm = _real_llm
+        check("精排拒绝候选之外的编号并整段退回规则排序",
+              _bad["engine"] == "rule" and _bad["applied"] is False
+              and "幻觉" in (_bad.get("note") or ""),
+              f"note={_bad.get('note')}")
+        check("精排接受合法编号时重排并给出模型理由",
+              _good["engine"] == "llm" and _good["applied"] is True
+              and _good["items"][0]["notice_id"] == _sig_items[1]["notice_id"]
+              and "大创" in _good["reasons"][_sig_items[0]["notice_id"]],
+              f"order={[it['notice_id'] for it in _good['items']]} reasons={_good['reasons']}")
+        check("精排说明对外暴露守卫与降级路径",
+              _rdesc()["max_candidates"] >= 1
+              and len(_rdesc()["guards"]) >= 3
+              and bool(_rdesc()["fallback"]),
+              str(_rdesc())[:160])
+
+        # 本段位于 main() 中段，qa 模块与 qa_corpus 都在更下方才定义；
+        # 自建一份迷你语料，避免依赖下方作用域（否则 UnboundLocalError）。
+        import datetime as _mi_dt  # noqa: E402
+        from app.services import qa as _qa_multi  # noqa: E402
+
+        def _mi_item(nid, title, category, deadline, body, **fields):
+            base = {
+                "id": nid, "title": title, "content": body, "category": category,
+                "source_url": "", "genre": "notice", "actionable": True,
+                "deadline": deadline, "deadline_kind": "报名截止",
+                "registration_start": "", "target": ["本科生"],
+                "grade_requirement": [], "conditions": [], "materials": [],
+                "apply_method": "", "location": "", "contact": {}, "evidence": {},
+            }
+            base.update(fields)
+            return base
+
+        _mi_future = (_mi_dt.date.today() + _mi_dt.timedelta(days=6)).isoformat()
+        _mi_corpus = [_mi_item(
+            901, "关于开展2025—2026学年国家奖学金评审工作的通知", "奖助学金", _mi_future,
+            "申请条件：专业前10%%、无不及格科目、二年级以上。报名截止 %s，逾期不再受理。"
+            % _mi_future,
+            conditions=["专业前10%", "无不及格科目", "二年级以上"],
+            materials=["申请表", "成绩单"],
+            evidence={"conditions": "申请条件：专业前10%、无不及格科目、二年级以上"},
+        )]
+        _multi = _qa_multi.answer("国家奖学金的申请条件和截止时间？", _mi_corpus)
+        check("一句话里的多个意图都进入答案",
+              _multi.get("mode") == "structured"
+              and len(_multi.get("intents") or []) >= 2
+              and set(_multi["intents"][:2]) == {"condition", "deadline"}
+              and ("条件" in _multi["answer"] and "截止" in _multi["answer"]),
+              f"intents={_multi.get('intents')} ans={_multi['answer'][:80]}")
+        check("「需要哪些材料」不被误判为清单类问题",
+              _qa_multi.detect_intent("数学建模竞赛需要哪些材料、什么时候截止？") == "materials"
+              and _qa_multi.detect_intent("有哪些学科竞赛可以报名？") == "list",
+              f"{_qa_multi.detect_intent('数学建模竞赛需要哪些材料、什么时候截止？')}")
+        # 追问：问句本身没有主题词，必须借上一轮的问题补主语，
+        # 否则「那材料呢」只会被当成纯指代、要求用户重新点名通知。
+        _follow_base = "国家奖学金需要提交哪些材料？"
+        _follow = _qa_multi.answer("那截止时间呢？", _mi_corpus, context=_follow_base)
+        check("追问借上一轮的问题消解指代",
+              _follow.get("followup") is True
+              and _follow.get("hit") is True
+              and _follow.get("intent") == "deadline"
+              and len(_follow.get("citations") or []) >= 1,
+              f"followup={_follow.get('followup')} mode={_follow.get('mode')} "
+              f"intents={_follow.get('intents')}")
+        _alone = _qa_multi.answer("那材料呢？", _mi_corpus)
+        check("没有上一轮语境时不猜，明确请用户点名通知",
+              _alone.get("mode") == "clarify" and _alone.get("hit") is False,
+              f"mode={_alone.get('mode')} followup={_alone.get('followup')}")
+        check("截止类型只展示中文释义，不泄漏内部枚举",
+              _qa_multi._deadline_kind_text("报名截止") == "报名截止"
+              and _qa_multi._deadline_kind_text("explicit") == ""
+              and _qa_multi._deadline_kind_text(None) == ""
+              and "explicit" not in _qa_multi.answer(
+                  "什么时候截止？", [_mi_item(
+                      902, "数学建模竞赛通知", "学科竞赛", _mi_future,
+                      "报名截止 %s。" % _mi_future, deadline_kind="explicit",
+                  )])["answer"],
+              f"explicit={'explicit' in _qa_multi.answer('什么时候截止？', [_mi_item(902, '数学建模竞赛通知', '学科竞赛', _mi_future, '报名截止 %s。' % _mi_future, deadline_kind='explicit')])['answer']}")
+
 
         p = {
             "title": "关于2027届校园招聘宣讲会的通知",

@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database.models import UserTask
+from app.database.models import Notice, UserTask
 
 # 行为半衰期：90 天前加入的待办权重降到一半。学期长度量级，符合校园通知的生命周期。
 HALF_LIFE_DAYS = 90.0
@@ -70,12 +70,26 @@ def build_signals(db: Session, user_id: int, today: dt.date | None = None) -> di
 
     popular: Counter[int] = Counter(notice_id for _, notice_id in others)
 
+    # 行为层面的类目偏好：只看"我自己加入待办"的类目分布，不混入他人数据。
+    # 它不参与打分，只用于画像摘要与"为什么我的权重和别人不同"的解释。
+    category_weights: dict[str, float] = {}
+    if engaged:
+        rows = db.execute(
+            select(Notice.category, Notice.id)
+            .where(Notice.id.in_(list(engaged)))
+        ).all()
+        cat_by_notice = {nid: (cat or "其他") for cat, nid in rows}
+        for notice_id, weight in engaged_weights.items():
+            cat = cat_by_notice.get(notice_id, "其他")
+            category_weights[cat] = round(category_weights.get(cat, 0.0) + weight, 3)
+
     return {
         "engaged": engaged,
         "engaged_weights": engaged_weights,
         "co_engaged": dict(co),
         "popular": dict(popular),
         "peer_users": len(by_user),
+        "category_weights": category_weights,
     }
 
 
@@ -86,5 +100,6 @@ def describe_signals(signals: dict) -> dict:
         "co_engaged": len(signals.get("co_engaged") or {}),
         "popular": len(signals.get("popular") or {}),
         "peer_users": int(signals.get("peer_users") or 0),
+        "category_weights": dict(signals.get("category_weights") or {}),
         "half_life_days": HALF_LIFE_DAYS,
     }
