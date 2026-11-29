@@ -383,15 +383,22 @@ C1—C11 校验结果，全程不写入数据库。
 
 推荐位是**五段式 + 两级个性化**编排（召回 → 画像 → 五路融合 → 探索 → MMR 重排 → AI 精排）。
 `signals` 把五路信号逐项拆开，`fusion` 是加权结果、`explore` 是探索加成、`value` 是重排前得分；
+`rank_index` 是**卡片上显示的推荐指数**：融合分除以满配参照值 `FUSION_REFERENCE=0.75`
+再映射到 5~98，并以上一条为上限压平，因此列表自上而下一定单调不升；
+`score` 是七因子内容契合分（只算资格与内容，不含语义/行为/热度），
+两个口径不同，界面上把 `rank_index` 作为主数值、`score` 作为括号里的副数值。
+主数值低于副数值是正常的——综合分被行为、热度等信号摊薄，而内容分只看条件与内容；
+这样做是为了让「分」与排序同源，避免出现「75 分排在 72 分下面」这种用户无法核对的情况；
 `why` 是「为什么推给你」的一句话（有 AI 精排时按模型给出的理由，`ai_reason` 保留同值），
-`meta.skipped` 给出每条没推的原因计数，`meta.signals` 是画像摘要，`persona` 是自适应权重，
+`meta.skipped` 给出每条没推的原因计数（`engaged` 桶统计的是"已加入待办、不再重复推荐"），
+`meta.signals` 是画像摘要，`persona` 是自适应权重，
 `rerank` 是精排结果与降级说明：
 
 ```json
 {
   "user": { "id": 1, "name": "张同学" },
   "items": [
-    { "notice_id": 42, "score": 94, "fit": 0.9569, "category": "科研项目",
+    { "notice_id": 42, "score": 94, "rank_index": 41, "fit": 0.9569, "category": "科研项目",
       "fusion": 0.7312, "explore": 0.0, "value": 0.7312, "top_signal": "behavior",
       "signals": { "content": 0.95, "semantic": 0.46, "cosine": 0.139,
                    "behavior": 0.97, "peer": 0.0, "popular": 0.0 },
@@ -406,7 +413,7 @@ C1—C11 校验结果，全程不写入数据库。
   "meta": {
     "candidate_total": 78, "recalled": 13, "returned": 6, "limit": 6,
     "max_per_category": 2, "diversity_lambda": 0.72,
-    "skipped": { "no_analysis": 0, "not_actionable": 23, "expired": 35,
+    "skipped": { "no_analysis": 0, "not_actionable": 23, "engaged": 3, "expired": 35,
                  "vetoed": 6, "duplicate": 2 },
     "cold_start": "…", "weights": { "target": 0.28, "…": "…" },
     "algorithm": "fusion-v2", "explore_bonus": 0.035,

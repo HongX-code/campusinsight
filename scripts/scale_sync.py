@@ -102,6 +102,11 @@ def build_rules(scale: dict, checks: dict) -> list[tuple]:
     return [
         num_rule(R, "目录树自检项数", "端到端自检（", " 项，采集用例离线可跑）", n),
         num_rule(R, "命令自检项数", "# ", " 项端到端自检（无需联网）", n),
+        # README 开头那句工程规模也要跟着现场值走：它在正文而不是表格里，
+        # 早先没有规则覆盖，于是每次加代码都要人肉改，一次没改就会被 verify 拦下。
+        num_rule(R, "规模总行数", "工程规模约 ", " 行源码（Python ", total_approx),
+        num_rule(R, "Python 明细", " 行源码（Python ", " + 前端 ", py_approx),
+        num_rule(R, "前端明细", "+ 前端 ", "）。", front),
         num_rule(A, "规模总行数", "源码约 **", " 行**", total_approx),
         num_rule(A, "Python 明细", "（Python ", " + 前端 ", py_approx),
         num_rule(A, "前端明细", "+ 前端 ", "，其中 HTML", front),

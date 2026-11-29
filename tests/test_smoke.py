@@ -704,10 +704,11 @@ def main() -> int:
         # 单点打分只能说明"结论对不对"，证明不了"为什么是这个分"。
         # 这里钉住三件事：七个因子权重归一、分项贡献能算回总分、否决项必须同时压分。
         from app.services.matcher import (                        # noqa: E402
-            FACTOR_WEIGHTS, MATCH_THRESHOLD, score_factors,
+            FACTOR_WEIGHTS, MATCH_THRESHOLD, SCORE_MAX, SCORE_MIN, score_factors,
         )
         from app.services.recommender import (                    # noqa: E402
-            DIVERSITY_LAMBDA, MAX_PER_CATEGORY, explain, recommend,
+            DIVERSITY_LAMBDA, FUSION_REFERENCE as _reco_fusion_ref,
+            MAX_PER_CATEGORY, explain, recommend,
         )
 
         check("七因子权重归一为 1",
@@ -791,9 +792,33 @@ def main() -> int:
               str([x.get("why") for x in reco["items"]]) [:200])
         check("召回的跳过项按原因分桶统计",
               set(reco["meta"]["skipped"]) == {"no_analysis", "not_actionable",
-                                               "expired", "vetoed", "duplicate"}
+                                               "engaged", "expired", "vetoed", "duplicate"}
               and reco["meta"]["skipped"]["expired"] >= 1,
               str(reco["meta"]["skipped"]))
+        # 已经加进待办的通知不该再占推荐位：用户早就知道它了，再推一次只是把新通知挤掉。
+        _engaged_signals = {
+            "engaged": [11], "engaged_weights": {11: 1.0}, "co_engaged": {},
+            "popular": {}, "peer_users": 0, "category_weights": {"学科竞赛": 1.0},
+        }
+        _reco_engaged = recommend(user2, _reco_rows, limit=6, signals=_engaged_signals)
+        _eng_ids = [x["notice_id"] for x in _reco_engaged["items"]]
+        check("推荐位不再重复推送已加入待办的通知",
+              11 not in _eng_ids and _reco_engaged["meta"]["skipped"]["engaged"] >= 1,
+              f"ids={_eng_ids} skipped={_reco_engaged['meta']['skipped']}")
+        # 卡片上显示的「推荐指数」必须与排序同源，否则会出现 75 分排在 72 分下面。
+        _rank_vals = [x["rank_index"] for x in _reco_engaged["items"]]
+        check("推荐指数与排序依据同源且单调不升",
+              all(_rank_vals[i] >= _rank_vals[i + 1] for i in range(len(_rank_vals) - 1))
+              and all(SCORE_MIN <= v <= SCORE_MAX for v in _rank_vals),
+              f"rank_index={_rank_vals}")
+        # 融合分实际很少超过 0.7，若直接当 0~1 映射，首屏会出现「内容 89 却只给 41 分」
+        # 这种看着矛盾的展示，所以必须除以满配参照值放大后再映射。
+        _top = _reco_engaged["items"][0]
+        _expect = round(SCORE_MIN + (SCORE_MAX - SCORE_MIN)
+                        * min(1.0, _top["value"] / _reco_fusion_ref))
+        check("推荐指数按满配参照值放大，不把融合分当满分",
+              abs(_top["rank_index"] - _expect) <= 1 and _top["rank_index"] >= 55,
+              f"rank_index={_top['rank_index']} expect={_expect} value={_top['value']}")
         # MMR 重排会为了覆盖面故意把同分类的次优项往后挪，
         # 所以只能要求"首位是拟合度最高的一条"，不能要求整体严格降序。
         check("重排后首位仍是拟合度最高的一条",

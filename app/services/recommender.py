@@ -32,6 +32,8 @@ from app.services.matcher import (
     CATEGORY_AFFINITY,
     FACTOR_LABELS,
     INTEREST_MAP,
+    SCORE_MAX,
+    SCORE_MIN,
     build_reasons,
     score_factors,
 )
@@ -44,6 +46,10 @@ DEFAULT_LIMIT = 6
 MAX_PER_CATEGORY = 2
 # 不同分类之间的相关性折扣：MMR 的 λ，越大越看重相关性，越小越看重多样性。
 DIVERSITY_LAMBDA = 0.72
+# 推荐指数的「满配参照值」：五路信号都很合拍时融合分大约落在 0.65~0.75，
+# 除以这个参照再映射到 5~98，卡片上的主数值才既不会「内容 95 却只给 49 分」，
+# 也不会在 0.55 这种偏低参照下被大批截到 98、失去区分度。
+FUSION_REFERENCE = 0.75
 
 # 五路信号的融合权重（和为 1）。内容七因子占一半以上，保证"合不合"仍是主因；
 # 语义补兴趣词表覆盖不到的近义表达；行为与协同体现"你实际做了什么"；热度做冷启动兜底。
@@ -138,12 +144,20 @@ def _norm_scores(mapping: dict[int, float]) -> dict[int, float]:
 
 
 def _recall_reason(scored: dict, user: dict, analysis: dict,
-                   signals: dict | None = None, extra: dict | None = None) -> str:
-    """给推荐位一句"为什么推给你"的短句，优先说兴趣与时效，其次说行为与协同。"""
+                   signals: dict | None = None, extra: dict | None = None,
+                   today: dt.date | None = None) -> str:
+    """给推荐位一句"为什么推给你"的短句，优先说兴趣与时效，其次说行为与协同。
+
+    措辞必须与信号的真实来源一致：没有待办历史的人，语义质心是从他填写的
+    兴趣词算出来的，这时说"与你处理过的通知相近"是错的，用户会以为系统
+    拿别人的数据在推。
+    """
     signals = signals or {}
     extra = extra or {}
+    today = today or dt.date.today()
     interests = _user_interests(user)
     category = scored["category"]
+    engaged_count = len(signals.get("engaged") or [])
 
     if extra.get("peer", 0) >= 0.6:
         head = f"关注「{category}」的同学也加入了待办"
@@ -152,13 +166,14 @@ def _recall_reason(scored: dict, user: dict, analysis: dict,
     elif CATEGORY_AFFINITY.get(category, set()) & interests:
         head = f"与你关注的「{'、'.join(sorted(CATEGORY_AFFINITY.get(category, set()) & interests))}」相关"
     elif extra.get("semantic", 0) >= 0.35:
-        head = "与你处理过的通知主题相近"
+        head = ("与你处理过的通知主题相近" if engaged_count
+                else "与你填写的兴趣方向相近")
     else:
         head = f"属于「{category}」"
 
     day = safe_iso_date(analysis.get("deadline"))
     if day is not None:
-        left = (day - dt.date.today()).days
+        left = (day - today).days
         if left == 0:
             return f"{head}，今天截止"
         if 1 <= left <= 3:
@@ -220,8 +235,8 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
     popular = _norm_scores({int(k): float(v) for k, v in (signals.get("popular") or {}).items()})
 
     recalled: list[dict] = []
-    skipped = {"no_analysis": 0, "not_actionable": 0, "expired": 0, "vetoed": 0,
-               "duplicate": 0}
+    skipped = {"no_analysis": 0, "not_actionable": 0, "engaged": 0, "expired": 0,
+               "vetoed": 0, "duplicate": 0}
     seen_titles: set[str] = set()
 
     for row in notices:
@@ -232,6 +247,11 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
         # 新闻资讯没有可办理事项，进推荐位只会浪费一个位置
         if not analysis.get("actionable", True):
             skipped["not_actionable"] += 1
+            continue
+        # 已经加进待办的通知不再占推荐位：用户早就知道它了，再推一次只是把
+        # 真正的新通知挤掉。待办页里有它自己的入口，不需要在这里重复出现。
+        if int(row["id"]) in engaged:
+            skipped["engaged"] += 1
             continue
 
         scored = score_factors(user, row, analysis, today=today)
@@ -361,6 +381,10 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
             if value > best_val:
                 best_idx, best_val = idx, value
         chosen = pool.pop(best_idx)
+        # 记下它被选中时的排序键：这就是「推荐指数」的真实来源。
+        # 卡片若改显示别的量纲（例如七因子分），就会出现「75 分排在 72 分下面」
+        # 这种自相矛盾的列表，用户没法核对。
+        chosen["picked_value"] = best_val
         picked_categories[chosen["category"]] = picked_categories.get(chosen["category"], 0) + 1
         picked.append(chosen)
 
@@ -369,11 +393,23 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
         scored = cand["scored"]
         row = cand["notice"]
         extra = {**cand["signals"], "explore": cand.get("explore", 0.0)}
+        # 推荐指数：由融合分换算到 5~98。分两处修正才读得顺：
+        # 1) 融合分实际很难过 0.75，直接当 0~1 用会得到「内容 89 却只给 41 分」，
+        #    所以先除以满配参照值 FUSION_REFERENCE 再映射；
+        # 2) 用 fusion 而不是含 −0.5 分类重罚的 picked_value——罚分只是让位给
+        #    别的主题，不代表这条不值得看，算进去会让主数值陡掉。
+        # 顺序单调靠累计最小值保证：MMR 选中的顺序本来就是相关性递减的，
+        # 遇到探索加成造成的轻微回升时压平到上一格，列表依然自上而下不升。
+        _raw = SCORE_MIN + (SCORE_MAX - SCORE_MIN) * max(
+            0.0, min(1.0, cand["fusion"] / FUSION_REFERENCE))
+        prev_rank = items[-1]["rank_index"] if items else SCORE_MAX
+        rank_index = int(min(round(_raw), prev_rank))
         items.append({
             "notice_id": row["id"],
             "level": "match",
             "level_text": "符合",
             "score": scored["score"],
+            "rank_index": rank_index,
             "fit": scored["fit"],
             "fusion": cand["fusion"],
             "explore": cand.get("explore", 0.0),
@@ -381,7 +417,7 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
             "signals": cand["signals"],
             "top_signal": cand.get("top_signal", "content"),
             "category": scored["category"],
-            "why": _recall_reason(scored, user, cand["analysis"], signals, extra),
+            "why": _recall_reason(scored, user, cand["analysis"], signals, extra, today=today),
             "factors": scored["factors"],
             "reasons": build_reasons(scored),
             "top_factor": next(
