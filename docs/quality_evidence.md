@@ -1,6 +1,6 @@
 # 高校智讯 · 质量证据报告
 
-> 现场采集时间：**2026-11-29 02:13:46**（Python 3.12）　|　数据来源：`docs/metrics.json`　|　复现：`python scripts/evidence.py --collect`
+> 现场采集时间：**2026-11-29 21:39:23**（Python 3.12）　|　数据来源：`docs/metrics.json`　|　复现：`python scripts/evidence.py --collect`
 
 本报告中的数字全部来自本次现场执行的退出码与标准输出，不引用历史结论；未验证事项在文末单独列出，不计入已验证范围。
 
@@ -8,10 +8,10 @@
 
 | 指标 | 现场结果 | 证据 |
 | --- | --- | --- |
-| 端到端自检 | 329 项通过 / 0 失败 | E1 |
+| 端到端自检 | 332 项通过 / 0 失败 | E1 |
 | 自检变异检出率 | 11/11 | E2 |
 | 构建门禁 | 9/9 阶段 | E3 |
-| 交付件体检 | 44 项 / 失败 0 / 跳过 0 | E4 |
+| 交付件体检 | 47 项 / 失败 0 / 跳过 0 | E4 |
 | 提示词 / 提交骨架 | 11 份 / 18 文件 | E5、E6 |
 | 本地 HTTP 端点 | 8/8 返回 200 | E9 |
 
@@ -21,10 +21,10 @@
 
 | 编号 | 证据 | 复现命令 | 退出码 | 关键结果 | 层级 |
 | --- | --- | --- | --- | --- | --- |
-| E1 | 端到端业务自检 | `python tests/test_smoke.py` | 0 | 329 项通过 / 0 失败 | L1 |
+| E1 | 端到端业务自检 | `python tests/test_smoke.py` | 0 | 332 项通过 / 0 失败 | L1 |
 | E2 | 自检变异检出率 | `python scripts/mutation_audit.py --json` | 0 | 11/11 组缺陷被检出 | L3 |
 | E3 | 构建与质量门禁 | `python scripts/ci_gate.py` | 0 | 9/9 阶段 | L1 |
-| E4 | 交付件口径体检 | `python scripts/codearts_tools.py verify --strict` | 0 | 44 项 / 失败 0 / 跳过 0 | L2 |
+| E4 | 交付件口径体检 | `python scripts/codearts_tools.py verify --strict` | 0 | 47 项 / 失败 0 / 跳过 0 | L2 |
 | E5 | 提示词单一数据源 | `python scripts/codearts_tools.py split --check` | 0 | 11 份逐字一致 | L2 |
 | E6 | 提交骨架完整性 | `python scripts/codearts_tools.py bootstrap --check` | 0 | 18 个文件齐全 | L2 |
 | E7 | 实测指标回灌 | `python scripts/sync_metrics.py` | 0 | 共同步 14 处 | L2 |
@@ -37,9 +37,9 @@
 
 | 项目 | 行数 / 数量 |
 | --- | --- |
-| Python（app + scripts + tests） | 18744 行 |
-| 前端（HTML 648 / JS 2672 / CSS 1818） | 5138 行 |
-| 合计 | 23882 行 |
+| Python（app + scripts + tests） | 18810 行 |
+| 前端（HTML 648 / JS 2677 / CSS 1824） | 5149 行 |
+| 合计 | 23959 行 |
 | 路由端点 | 51 个 |
 | Markdown 文档 | docs 下 21 份 + 根目录 README |
 | 界面截图 / 视图 | 24 张 / 9 个 |

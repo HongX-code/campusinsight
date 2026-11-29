@@ -1381,7 +1381,12 @@ async function loadRecommendations(u) {
       + per
       + rr;
     $("#recoList").innerHTML = items.map((r, i) => {
-      const score = Math.max(5, Math.min(98, r.score));
+      /* 卡片上显示「推荐指数」而不是七因子分：七因子分只算资格与内容契合，
+         不含语义/行为/热度，用它当排序依据会跟真实顺序打架，出现
+         「75 分排在 72 分下面」这种用户没法核对的情况。 */
+      const rank = Math.max(5, Math.min(98,
+        Number.isFinite(Number(r.rank_index)) ? Number(r.rank_index) : r.score));
+      const fitScore = Math.max(5, Math.min(98, r.score));
       const cat = esc(r.category || "");
       const sg = r.signals || {};
       /* 只展示真正有贡献的信号，避免一排 0% 的噪声 */
@@ -1400,7 +1405,7 @@ async function loadRecommendations(u) {
           <div class="reco-line">
             <span class="tag" data-cat="${cat}">${cat}</span>
             <span class="reco-t">${esc(r.notice.title)}</span>
-            <span class="score">${score} 分</span>
+            <span class="score" title="综合推荐指数：把内容契合、语义相近、历史偏好、同学行为、全站热度五路信号加权后换算成百分制，列表自上而下依次不升">${rank} 分<i class="score-sub" title="只看内容与资格条件的契合分，不含其它四路信号，所以通常会高于综合分">内容契合 ${fitScore}</i></span>
           </div>
           <div class="reco-why">${esc(r.why || "")}</div>
           ${chips ? `<div class="reco-sigs">${chips}</div>` : ""}
