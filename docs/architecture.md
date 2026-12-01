@@ -18,9 +18,10 @@
 | `services/extractor.py` | 日期打分选截止、对象归一化、条件原子化、材料条目化 |
 | `services/analyzer.py` | 解析编排、`_attach_literal_fields()` 挂载确定性字段、`_finalize()` 统一校验出口 |
 | `services/matcher.py` | 七因子加权匹配：可解释的三级结论、专业 / 年级硬条件冲突判定、分项贡献分解 |
-| `services/recommender.py` | 推荐编排：召回 → 画像 → 五路融合 → 探索 → MMR 重排，输出「为什么推给你」与五路信号分解 |
-| `services/persona.py` | **画像自适应**：按证据量级（冷启动/兴趣/综合/行为）调整五路权重，裁剪到基准 40%~160% 后归一化 |
+| `services/recommender.py` | 推荐编排：召回 → 画像 → 六路融合 → 探索 → MMR 重排，输出「为什么推给你」与六路信号分解 |
+| `services/persona.py` | **画像自适应**：按证据量级（冷启动/兴趣/浏览/综合/行为）调整六路权重，裁剪到基准 40%~160% 后归一化 |
 | `services/rerank.py` | **AI 精排**：模型在前 8 条候选上重排并写理由，三条硬守卫拒绝幻觉，模型不可用退回规则理由 |
+| `services/browsing.py` | **浏览信号**：点开详情的次数与停留时长，45 天半衰期衰减，回看增益封顶，只看不办的人也能建画像 |
 | `services/vectorizer.py` | **语义向量**：纯标准库 TF-IDF + 稀疏余弦，无 numpy、无外部 embedding 服务，可离线降级 |
 | `services/interest.py` | **行为信号**：90 天半衰期衰减的历史偏好、同侪协同计数、全站热度，全部现算不落表 |
 | `services/genre.py` | 文体判别：事务通知 / 公示公告 / 新闻资讯 |
@@ -135,35 +136,50 @@ level(match/maybe/no) + score + factors[](逐项 raw/weight/contribution/state/n
 探索机制融合成最终排序，再由画像自适应与 AI 精排做两级个性化：
 
 ```
-召回（硬门槛）→ 画像（语义质心 + 行为权重 + 自适应权重）→ 融合（五路加权）→ 探索（多样性补位）→ MMR 重排 → AI 精排（只调顺序）
+召回（硬门槛）→ 画像（语义质心 + 行为权重 + 浏览权重 + 自适应权重）→ 融合（六路加权）→ 探索（多样性补位）→ MMR 重排 → AI 精排（只调顺序）
 ```
 
 | 阶段 | 做什么 | 关键约束 |
 | --- | --- | --- |
 | 召回 | 剔除未解析、新闻稿（`actionable=False`）、**已加入待办**、已截止、硬冲突、同标题重复副本 | 每个跳过项都计数进 `meta.skipped`（含 `engaged` 桶），可解释"为什么没推这条"；用户已经加进待办的通知不再占推荐位 |
-| 画像 | 用用户待办过的通知建 TF-IDF 质心（0.7 行为 + 0.3 兴趣词），叠加 90 天半衰期权重，并按证据量级调整五路权重 | 没有行为时退化为兴趣词向量，冷启动不等同于无推荐 |
-| 融合 | 五路信号按**自适应权重**加权求和 | 权重恒和为 1，内容匹配始终占主导（基准 0.54），见下表 |
+| 画像 | 用待办过的通知与点开看过的通知分别建 TF-IDF 质心（待办 0.6 / 浏览 0.4），再与兴趣词向量按 0.75 / 0.25 混合；待办走 90 天、浏览走 45 天半衰期权重，并按证据量级调整六路权重 | 没有待办时不退化成空画像——浏览记录顶上；两者都没有才退化为兴趣词向量 |
+| 融合 | 六路信号按**自适应权重**加权求和 | 权重恒和为 1，内容匹配始终占主导（基准 0.50），见下表 |
 | 探索 | 按用户+日期的确定性种子，给兴趣之外的类目加小加成 | `EXPLORE_BONUS=0.035`，上限明确，避免"探索"变成噪声 |
 | 重排 | MMR 多样性打散 | `MAX_PER_CATEGORY=2` 硬上限；多样性折扣只用于**打破近似同分平局**；卡片显示的 `rank_index` 把融合分除以 `FUSION_REFERENCE=0.75` 映射到 5~98 并以上一条为上限压平，保证列表单调不升 |
 | 精排 | 模型看前 8 条候选重排，并给出「为什么推给你」 | 三条硬守卫：模型不可用→规则理由；返回候选之外的编号→整段丢弃；返回条数不足半数→整段丢弃 |
 
-五路融合权重（`FUSION_WEIGHTS` 为基准值，和为 1.00；实际权重由 `services/persona.py` 按人调整）：
+六路融合权重（`FUSION_WEIGHTS` 为基准值，和为 1.00；实际权重由 `services/persona.py` 按人调整）：
 
 | 信号 | 基准权重 | 来源 | 为什么需要 |
 | --- | --- | --- | --- |
-| 内容匹配 `content` | 0.54 | 七因子 `fit` | 资格与硬条件始终是第一位的 |
-| 语义相近 `semantic` | 0.22 | TF-IDF 余弦 / `SEMANTIC_FULL` | 关键词写不全时，同主题通知也能被找到 |
-| 历史偏好 `behavior` | 0.12 | 待办行为的半衰期权重 | 用户真正点过的，比自填兴趣更可信 |
-| 同侪协同 `peer` | 0.06 | 其他用户待办交集 | 同专业同学在看的，通常也与你相关 |
-| 全站热度 `popular` | 0.06 | 加入待办的人数（对数平滑） | 冷启动时的兜底信号 |
+| 内容匹配 `content` | 0.50 | 七因子 `fit` | 资格与硬条件始终是第一位的 |
+| 语义相近 `semantic` | 0.20 | TF-IDF 余弦 / `SEMANTIC_FULL` | 关键词写不全时，同主题通知也能被找到 |
+| 历史偏好 `behavior` | 0.11 | 待办行为的半衰期权重 | 用户真正点过的，比自填兴趣更可信 |
+| 浏览偏好 `browse` | 0.11 | 详情页点开次数 × 停留时长 | 看过却没加待办＝感兴趣但犹豫，正是值得再推的 |
+| 同侪协同 `peer` | 0.04 | 其他用户待办交集 | 同专业同学在看的，通常也与你相关 |
+| 全站热度 `popular` | 0.04 | 加入待办的人数（对数平滑） | 冷启动时的兜底信号 |
 
-**画像自适应**（`services/persona.py`）：同一套算法对不同人给不同权重，四档阶段按证据量级判定。
+**浏览信号为什么单独算一路**（`services/browsing.py`）：待办是强意愿，但一个学期加不了几条，
+只靠待办做画像，大部分人永远停在冷启动；浏览才是每天都在发生的行为。两条证据分工明确：
+
+| 维度 | 提取方式 | 作用 |
+| --- | --- | --- |
+| 看了哪一类 | 按 `Notice.category` 加权汇总 | 「这类通知你平时看得多」，用于类目命中理由 |
+| 看了多久 | 停留时长分四档（<5s 扫过 / ≥5s 浏览 / ≥20s 阅读 / ≥60s 细读） | 区分「扫一眼标题」与「逐条读完」，避免把路过当兴趣 |
+
+半衰期取 **45 天**，比待办的 90 天短——兴趣迁移比办事记录快。同一通知只保留一行并累加
+`view_count` 与 `dwell_seconds`，所以表不随点击膨胀；回看次数按 `min(1.6, 1+0.2×(n-1))`
+增益，看三次以上不再加分，避免一条热门通知压住整个画像。前端在详情抽屉关闭时上报停留时长，
+**只上报、不阻塞**，失败静默——浏览记录缺失不影响任何功能。
+
+**画像自适应**（`services/persona.py`）：同一套算法对不同人给不同权重，五档阶段按证据量级判定。
 
 | 阶段 | 判定条件 | 权重倾向 |
 | --- | --- | --- |
-| 冷启动 `cold` | 既没填兴趣，也没有待办行为 | 语义与全站热度↑，行为↓ |
-| 兴趣驱动 `interest` | 只填了兴趣 | 内容与语义↑，行为↓ |
-| 综合画像 `balanced` | 1~2 条待办 | 行为略↑，内容略↓ |
+| 冷启动 `cold` | 兴趣、待办、浏览都没有 | 语义与全站热度↑，行为与浏览↓ |
+| 兴趣驱动 `interest` | 只填了兴趣 | 内容与语义↑，行为与浏览↓ |
+| 浏览驱动 `browse` | 没有待办，但有浏览记录 | 浏览↑、语义略↑，行为↓ |
+| 综合画像 `balanced` | 1~2 条待办 | 行为与浏览略↑，内容略↓ |
 | 行为驱动 `behavior` | ≥3 条待办 | 行为与同侪↑，内容与热度↓ |
 
 每路权重被裁剪到基准的 40%~160% 再归一化，并对四舍五入误差做补偿（`drift` 加到占比最大的一路），
@@ -192,9 +208,12 @@ level(match/maybe/no) + score + factors[](逐项 raw/weight/contribution/state/n
 embedding 服务。
 
 接口侧把分解过程全部暴露出来，便于核对：`GET /api/users/{id}/recommendations` 每项带
-`signals{content,semantic,cosine,behavior,peer,popular}` 与 `fusion/explore/value`，
-`meta` 带 `signals{engaged,co_engaged,popular,semantic_centroid_terms,explored}`、`fusion_weights`
-与 `algorithm="fusion-v2"`；`GET /api/recommendation-model` 返回七因子、五路融合、五段流程三组说明。
+`signals{content,semantic,cosine,behavior,browse,peer,popular}` 与 `fusion/explore/value`，
+`meta` 带 `signals{engaged,browse,co_engaged,popular,semantic_centroid_terms,explored}`、`fusion_weights`
+与 `algorithm="fusion-v2"`；`GET /api/recommendation-model` 返回七因子、六路融合、五段流程三组说明，
+另附 `browse`（45 天半衰期、四档停留深度）与 `persona`（五档阶段）供界面说明算法。
+浏览上报走 `POST /api/users/{id}/views/{notice_id}`（带 `dwell_seconds` 与 `source`），
+`GET /api/users/{id}/views` 只返回数量与深度结论，不返回具体看过哪条。
 
 ### 2.4 问答检索
 
@@ -526,9 +545,9 @@ CMS 常把数字、单位、日期分别包进 `<span>`，`get_text("\n")` 之�
 点击任一「原文依据」由 `jumpToEvidence()` 在通知原文中黄色高亮（`.content-box mark`）并滚动定位，
 从而在界面上形成「AI 结论 → 结构化信息 → 原文证据」的完整闭环。设计变量、组件规范与截图检查要点见 `docs/ui_design.md`。
 
-工程规模与验证口径：源码约 **24000 行**（Python 18800 + 前端 5149，其中 HTML 648 / JS 2677 / CSS 1824）、**51 个路由端点**
+工程规模与验证口径：源码约 **24400 行**（Python 19200 + 前端 5183，其中 HTML 648 / JS 2711 / CSS 1824）、**53 个路由端点**
 （含页面 `/` 与 `/api/health`，其中 JSON API 28 个）、**14 类结构化字段**（总控文档 8.2）、
-文体 3 类、`deadline_kind` 7 类；端到端自检 **332 项全通过**（`tests/test_smoke.py`，
+文体 3 类、`deadline_kind` 7 类；端到端自检 **338 项全通过**（`tests/test_smoke.py`，
 本轮新增 [13] 组「结构化字段契约、规则校验与人工审核闭环」）；界面截图 **24 张**、Markdown 文档 **22 份**（`docs/` 下 21 份 + 根目录 README；新增 `docs/codearts_prompts_advanced.md`）。
 评测语料为构造集 24 + 留出 8、真实采集集 42 份 / 7 栏目；双集指标见 `docs/evaluation_result.md`、
 `docs/holdout_result.md`，真实集分文体口径见 `docs/real_audit.md`。

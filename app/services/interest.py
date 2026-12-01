@@ -4,10 +4,14 @@
 这里从三处取信号，全部可解释、可降级：
 
     行为信号（engaged）    加入待办的通知，越近的权重越高（半衰期 90 天）
+    浏览信号（browse）     点开详情、看了多久、回看几次，代表「平时关心什么」
     协同信号（co_engaged） 和你关注过同一条通知的同学，还关注了哪些通知
     热度信号（popular）    全站加入待办的人次，用于冷启动时兜底排序
 
-三个信号都由数据库现算，不落缓存、不加新表，因此不会因为历史数据缺失而失效；
+待办是强意愿但稀少，浏览才是每天都在发生的行为：一个学期没加过待办的人，
+靠浏览记录也能拿到兴趣导向，不至于永远是冷启动。
+
+全部信号都由数据库现算，不落缓存，因此不会因为历史数据缺失而失效；
 数据为空时返回空字典，推荐层自动退化为「内容 + 语义」两路，行为上无感。
 """
 from __future__ import annotations
@@ -19,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database.models import Notice, UserTask
+from app.services.browsing import build_browse_profile, merge_category_weights
 
 # 行为半衰期：90 天前加入的待办权重降到一半。学期长度量级，符合校园通知的生命周期。
 HALF_LIFE_DAYS = 90.0
@@ -70,6 +75,9 @@ def build_signals(db: Session, user_id: int, today: dt.date | None = None) -> di
 
     popular: Counter[int] = Counter(notice_id for _, notice_id in others)
 
+    # 浏览偏好：平时点开看了什么。它比待办更密，是兴趣导向的主要来源。
+    browse = build_browse_profile(db, user_id, today=today)
+
     # 行为层面的类目偏好：只看"我自己加入待办"的类目分布，不混入他人数据。
     # 它不参与打分，只用于画像摘要与"为什么我的权重和别人不同"的解释。
     category_weights: dict[str, float] = {}
@@ -86,17 +94,22 @@ def build_signals(db: Session, user_id: int, today: dt.date | None = None) -> di
     return {
         "engaged": engaged,
         "engaged_weights": engaged_weights,
+        "browse": browse,
+        "browse_weights": browse.get("view_weights") or {},
+        # 待办类目为主、浏览类目为辅（浏览权重 0.6 折算），供画像摘要与前端展示
+        "category_weights": merge_category_weights(browse, category_weights),
         "co_engaged": dict(co),
         "popular": dict(popular),
         "peer_users": len(by_user),
-        "category_weights": category_weights,
     }
 
 
 def describe_signals(signals: dict) -> dict:
     """给界面用的信号摘要：不暴露任何他人身份，只给数量。"""
+    browse = signals.get("browse") or {}
     return {
         "engaged": len(signals.get("engaged") or []),
+        "viewed": len(browse.get("viewed") or []),
         "co_engaged": len(signals.get("co_engaged") or {}),
         "popular": len(signals.get("popular") or {}),
         "peer_users": int(signals.get("peer_users") or 0),

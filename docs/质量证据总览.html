@@ -69,17 +69,17 @@ code{background:#F1F4FA;padding:1px 5px;border-radius:4px;font-size:12px}
   <h1>高校智讯 · 质量证据总览</h1>
   <p class="sub">CampusInsight　|　每个数字来自本次执行的命令与退出码，不引用历史结论</p>
  </div>
- <div class="stamp">生成时间 2026-11-29 21:39:23<br>Python 3.12　·　数据源 docs/metrics.json<br>
+ <div class="stamp">生成时间 2026-12-01 11:40:35<br>Python 3.12　·　数据源 docs/metrics.json<br>
   一条命令复现：<code>python scripts/evidence.py --collect</code></div>
 </header>
 
 <h2><span class="idx">01</span>验证概览</h2>
-<div class="grid"><div class="card"><div class="card-label">端到端自检</div><div class="card-value">332</div><div class="card-note">项通过 · 0 失败</div><div class="card-id">E1</div></div>
+<div class="grid"><div class="card"><div class="card-label">端到端自检</div><div class="card-value">338</div><div class="card-note">项通过 · 0 失败</div><div class="card-id">E1</div></div>
 <div class="card"><div class="card-label">变异检出率</div><div class="card-value">11/11</div><div class="card-note">组缺陷全部变红</div><div class="card-id">E2</div></div>
 <div class="card"><div class="card-label">构建门禁</div><div class="card-value">9/9</div><div class="card-note">阶段 · 失败即停</div><div class="card-id">E3</div></div>
 <div class="card"><div class="card-label">交付件体检</div><div class="card-value">47</div><div class="card-note">项 · 失败 0 · 跳过 0</div><div class="card-id">E4</div></div>
 <div class="card"><div class="card-label">提示词一致</div><div class="card-value">11</div><div class="card-note">份逐字一致</div><div class="card-id">E5</div></div>
-<div class="card"><div class="card-label">HTTP 端点</div><div class="card-value">8/8</div><div class="card-note">返回 200</div><div class="card-id">E9</div></div></div>
+<div class="card"><div class="card-label">HTTP 端点</div><div class="card-value">0/8</div><div class="card-note">返回 200</div><div class="card-id">E9</div></div></div>
 <div class="note"><b>为什么单列「变异检出率」：</b>「N 项自检全通过」只能说明断言没报错，
 不能说明断言有效。我们在临时副本注入 11 组真实业务缺陷，每组都必须让自检变红，
 本次 11/11 全部检出，上面其余数字才有意义。主工程全程只读。</div>
@@ -87,7 +87,7 @@ code{background:#F1F4FA;padding:1px 5px;border-radius:4px;font-size:12px}
 <h2><span class="idx">02</span>证据清单</h2>
 <div class="panel"><table>
 <thead><tr><th>编号</th><th>证据</th><th>复现命令</th><th>退出码</th><th>关键结果</th><th>层级</th></tr></thead>
-<tbody><tr><td class="mono">E1</td><td>端到端业务自检</td><td class="mono small">python tests/test_smoke.py</td><td class="mono"><span class="badge ok">0</span></td><td>332 项通过 / 0 失败</td><td><span class="lv">L1</span></td></tr>
+<tbody><tr><td class="mono">E1</td><td>端到端业务自检</td><td class="mono small">python tests/test_smoke.py</td><td class="mono"><span class="badge ok">0</span></td><td>338 项通过 / 0 失败</td><td><span class="lv">L1</span></td></tr>
 <tr><td class="mono">E2</td><td>自检变异检出率</td><td class="mono small">python scripts/mutation_audit.py --json</td><td class="mono"><span class="badge ok">0</span></td><td>11/11 组缺陷被检出</td><td><span class="lv">L3</span></td></tr>
 <tr><td class="mono">E3</td><td>构建与质量门禁</td><td class="mono small">python scripts/ci_gate.py</td><td class="mono"><span class="badge ok">0</span></td><td>9/9 阶段</td><td><span class="lv">L1</span></td></tr>
 <tr><td class="mono">E4</td><td>交付件口径体检</td><td class="mono small">python scripts/codearts_tools.py verify --strict</td><td class="mono"><span class="badge ok">0</span></td><td>47 项 / 失败 0 / 跳过 0</td><td><span class="lv">L2</span></td></tr>
@@ -95,7 +95,7 @@ code{background:#F1F4FA;padding:1px 5px;border-radius:4px;font-size:12px}
 <tr><td class="mono">E6</td><td>提交骨架完整性</td><td class="mono small">python scripts/codearts_tools.py bootstrap --check</td><td class="mono"><span class="badge ok">0</span></td><td>18 个文件齐全</td><td><span class="lv">L2</span></td></tr>
 <tr><td class="mono">E7</td><td>实测指标回灌</td><td class="mono small">python scripts/sync_metrics.py</td><td class="mono"><span class="badge ok">0</span></td><td>共同步 14 处</td><td><span class="lv">L2</span></td></tr>
 <tr><td class="mono">E8</td><td>启动前环境体检</td><td class="mono small">python run.py --check</td><td class="mono"><span class="badge ok">0</span></td><td>通过</td><td><span class="lv">L1</span></td></tr>
-<tr><td class="mono">E9</td><td>本地 HTTP 端点巡检</td><td class="mono small">python run.py 后逐路径 HTTP GET</td><td class="mono"><span class="badge ok">0</span></td><td>8/8 返回 200</td><td><span class="lv">L1</span></td></tr></tbody></table></div>
+<tr><td class="mono">E9</td><td>本地 HTTP 端点巡检</td><td class="mono small">python run.py 后逐路径 HTTP GET</td><td class="mono"><span class="badge warn">-1</span></td><td>服务未运行（离线可跳过）</td><td><span class="lv">L1</span></td></tr></tbody></table></div>
 <div class="note"><b>三层证据：</b>L1 可复现（命令 + 退出码）　·　L2 可追溯（产出与提示词 / 数据源一一对上）　·　
 L3 可核验（用反向缺陷验证检查本身没失效）。</div>
 
@@ -116,10 +116,10 @@ L3 可核验（用反向缺陷验证检查本身没失效）。</div>
 
 <h2><span class="idx">04</span>工程规模（现场统计）</h2>
 <div class="scale">
- <div><b>23959</b><span>源码合计行数</span></div>
- <div><b>18810</b><span>Python（app / scripts / tests）</span></div>
- <div><b>5149</b><span>前端（HTML 648 / JS 2677 / CSS 1824）</span></div>
- <div><b>51</b><span>路由端点</span></div>
+ <div><b>24407</b><span>源码合计行数</span></div>
+ <div><b>19224</b><span>Python（app / scripts / tests）</span></div>
+ <div><b>5183</b><span>前端（HTML 648 / JS 2711 / CSS 1824）</span></div>
+ <div><b>53</b><span>路由端点</span></div>
  <div><b>21 + 1</b><span>Markdown 文档（docs + README）</span></div>
  <div><b>24</b><span>界面截图 / 9 个视图</span></div>
 </div>

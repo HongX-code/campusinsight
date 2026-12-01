@@ -1,4 +1,4 @@
-"""精准推荐：内容匹配 + 语义画像 + 协同行为 + 探索重排，五路信号融合的五段式推荐。
+"""精准推荐：内容匹配 + 语义画像 + 待办行为 + 浏览偏好 + 协同热度 + 探索重排。
 
 为什么要在 matcher 之外再包一层：
     match_one 回答的是"这条通知与我合不合"，逐条独立判断，不关心整体列表长什么样。
@@ -6,20 +6,26 @@
     所以这里补四件事：
 
       1) 召回（recall）：先按可办理性、截止状态、重复副本做粗筛，把明显无关的挡在门外；
-      2) 多路信号（signal）：内容七因子 fit / TF-IDF 语义相似度 / 同学协同行为 / 全站热度；
-      3) 融合排序（fusion）：把五路信号按内容为主的权重合成一个可解释的最终得分；
+      2) 多路信号（signal）：内容七因子 fit / TF-IDF 语义相似度 / 待办行为 /
+         浏览偏好 / 同学协同 / 全站热度；
+      3) 融合排序（fusion）：把六路信号按内容为主的权重合成一个可解释的最终得分；
       4) 探索与重排（explore + MMR）：给冷门主题一点曝光（UCB 思路），再按同分类上限收敛。
+
+为什么把浏览单独算一路：
+    「加入待办」是强意愿，但一学期加不了几条，只看待办的话大部分人永远冷启动。
+    点开详情、停留多久、回看几次，才是每天都在产生的兴趣证据。浏览与待办分开计权，
+    因为二者含义不同：看过却没加待办，说明感兴趣但还在犹豫，正是值得再推一次的候选。
 
 为什么不是纯协同过滤：
     校内通知场景只有几十个用户，协同信号稀疏且容易把新生推进"什么都推不出来"。
-    所以协同只占 0.16 的权重，且缺失时自动归零——内容与语义两路始终可用。
+    所以协同只占 0.04 的权重，且缺失时自动归零——内容与语义两路始终可用。
 
 为什么还要探索：
     只按相关性排序会形成信息茧房：关注竞赛的同学永远看不到奖助学金。
     这里对「尚未出现且不在你兴趣列表里」的主题给一点探索加成，量级远小于
     fit 之间的正常差距，只用于把"边界上也还合适"的条目提到首屏末位。
 
-冷启动策略：用户没填兴趣、也没有行为数据时，兴趣与协同两路归零，
+冷启动策略：用户没填兴趣、也没有待办与浏览数据时，行为与协同两路归零，
 排序由"适用对象 + 专业限制 + 时效 + 全站热度"驱动——这正是新生打开系统时唯一可靠的信号。
 """
 from __future__ import annotations
@@ -51,20 +57,23 @@ DIVERSITY_LAMBDA = 0.72
 # 也不会在 0.55 这种偏低参照下被大批截到 98、失去区分度。
 FUSION_REFERENCE = 0.75
 
-# 五路信号的融合权重（和为 1）。内容七因子占一半以上，保证"合不合"仍是主因；
-# 语义补兴趣词表覆盖不到的近义表达；行为与协同体现"你实际做了什么"；热度做冷启动兜底。
+# 六路信号的融合权重（和为 1）。内容七因子占一半，保证"合不合"仍是主因；
+# 语义补兴趣词表覆盖不到的近义表达；行为与浏览体现"你实际做了什么、平时看了什么"；
+# 协同与热度做兜底，冷启动时把权重让给语义与热度。
 FUSION_WEIGHTS = {
-    "content": 0.54,
-    "semantic": 0.22,
-    "behavior": 0.12,
-    "peer": 0.06,
-    "popular": 0.06,
+    "content": 0.50,
+    "semantic": 0.20,
+    "behavior": 0.11,
+    "browse": 0.11,
+    "peer": 0.04,
+    "popular": 0.04,
 }
 
 FUSION_LABELS = {
     "content": "内容匹配",
     "semantic": "语义相近",
     "behavior": "历史偏好",
+    "browse": "浏览偏好",
     "peer": "同学也在看",
     "popular": "全站关注度",
 }
@@ -158,6 +167,8 @@ def _recall_reason(scored: dict, user: dict, analysis: dict,
     interests = _user_interests(user)
     category = scored["category"]
     engaged_count = len(signals.get("engaged") or [])
+    browse_count = len(signals.get("browse_weights") or {})
+    browse_cats = set((signals.get("browse") or {}).get("category_weights") or {})
 
     if extra.get("peer", 0) >= 0.6:
         head = f"关注「{category}」的同学也加入了待办"
@@ -165,9 +176,15 @@ def _recall_reason(scored: dict, user: dict, analysis: dict,
         head = f"你关注「{category}」"
     elif CATEGORY_AFFINITY.get(category, set()) & interests:
         head = f"与你关注的「{'、'.join(sorted(CATEGORY_AFFINITY.get(category, set()) & interests))}」相关"
+    elif extra.get("browse", 0) >= 0.5 and category in browse_cats:
+        head = f"你最近点开过「{category}」类的通知，这条同属一类"
     elif extra.get("semantic", 0) >= 0.35:
-        head = ("与你处理过的通知主题相近" if engaged_count
-                else "与你填写的兴趣方向相近")
+        if engaged_count:
+            head = "与你处理过的通知主题相近"
+        elif browse_count:
+            head = "与你最近看过的通知主题相近"
+        else:
+            head = "与你填写的兴趣方向相近"
     else:
         head = f"属于「{category}」"
 
@@ -233,6 +250,11 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
     engaged = set(signals.get("engaged") or [])
     co_engaged = _norm_scores({int(k): float(v) for k, v in (signals.get("co_engaged") or {}).items()})
     popular = _norm_scores({int(k): float(v) for k, v in (signals.get("popular") or {}).items()})
+    # 浏览偏好：平时点开看过什么、看了多久。用对数平滑把权重压到 0~1，
+    # 避免"某条看了 10 次"直接拿满分、把其它主题全挤掉。
+    browse_weights = _norm_scores({
+        int(k): float(v) for k, v in (signals.get("browse_weights") or {}).items()
+    })
 
     recalled: list[dict] = []
     skipped = {"no_analysis": 0, "not_actionable": 0, "engaged": 0, "expired": 0,
@@ -279,25 +301,40 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
             "category": scored["category"],
         })
 
-    # ---- 语义画像：用"你已加入待办的通知 + 你填的兴趣词"构建兴趣质心 ----
+    # ---- 语义画像：用"你加过待办 + 你点开看过 + 你填的兴趣词"构建兴趣质心 ----
     docs = {str(c["notice"]["id"]): _doc_text(c["notice"], c["analysis"]) for c in recalled}
     index = TfidfIndex(docs) if docs else None
     centroid: dict[str, float] = {}
     if index is not None:
         engaged_keys = [str(i) for i in engaged if str(i) in docs]
+        # 看过的通知也算证据：待办稀少时，浏览记录是让语义画像不至于空转的主要来源。
+        # 只取还留在候选集里的浏览记录（已截止/新闻稿的 key 不在 docs 里，自动跳过）。
+        browse_keys = [str(i) for i in browse_weights if str(i) in docs]
+        centroid_parts: list[dict[str, float]] = []
         if engaged_keys:
-            centroid = index.centroid(engaged_keys, signals.get("engaged_weights"))
+            centroid_parts.append(index.centroid(engaged_keys, signals.get("engaged_weights")))
+        if browse_keys:
+            centroid_parts.append(index.centroid(browse_keys, browse_weights))
         interest_vec = index.vector_from_text(_interest_terms(user))
-        # 行为质心比兴趣词更可信：有权重时以行为为主（0.7），否则纯靠兴趣词
-        if engaged_keys and interest_vec:
+        # 待办比浏览更能说明"要办"，但浏览的覆盖面更广：行为 0.6 / 浏览 0.4 混合
+        if centroid_parts:
+            merged: dict[str, float] = {}
+            if engaged_keys and browse_keys and len(centroid_parts) >= 2:
+                weights_pair = (0.6, 0.4)
+            elif engaged_keys:
+                weights_pair = (1.0,)
+            else:
+                weights_pair = (1.0,)
+            for part, share in zip(centroid_parts, weights_pair):
+                for tok, val in part.items():
+                    merged[tok] = merged.get(tok, 0.0) + share * val
+            centroid = merged
+        if centroid and interest_vec:
             centroid = {
-                tok: 0.7 * centroid.get(tok, 0.0) + 0.3 * val
+                tok: 0.75 * centroid.get(tok, 0.0) + 0.25 * val
                 for tok, val in interest_vec.items()
             }
-            centroid = {
-                tok: val for tok, val in centroid.items()
-                if abs(val) > 1e-6
-            }
+            centroid = {tok: val for tok, val in centroid.items() if abs(val) > 1e-6}
             _n = sum(v * v for v in centroid.values()) ** 0.5
             if _n > 0:
                 centroid = {tok: v / _n for tok, v in centroid.items()}
@@ -312,6 +349,9 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
         cosine = index.sim_to(centroid, key) if (index and centroid) else 0.0
         semantic = round(min(1.0, cosine / SEMANTIC_FULL), 4) if cosine > 0 else 0.0
         behavior = round(min(1.0, engaged_weights.get(nid, 0.0)), 4)
+        # 浏览路：这条通知你看过多久、看过几次。它与"加入待办"是两回事——
+        # 看过 30 秒却没加待办，说明感兴趣但还在犹豫，正是值得再推一次的候选。
+        browse = round(min(1.0, browse_weights.get(nid, 0.0)), 4)
         peer = co_engaged.get(nid, 0.0)
         pop = popular.get(nid, 0.0)
         content = cand["scored"]["fit"]
@@ -319,12 +359,14 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
             w["content"] * content
             + w["semantic"] * semantic
             + w["behavior"] * behavior
+            + w["browse"] * browse
             + w["peer"] * peer
             + w["popular"] * pop
         )
         # 哪一路"最能说明问题"：content 是必有的底分，只在其它信号都不突出时才当理由。
-        # 因此先看行为/协同/热度/语义里有没有明显高于一半的，没有才回落到内容匹配。
-        extras = {"semantic": semantic, "behavior": behavior, "peer": peer, "popular": pop}
+        # 因此先看行为/浏览/协同/热度/语义里有没有明显高于一半的，没有才回落到内容匹配。
+        extras = {"semantic": semantic, "behavior": behavior, "browse": browse,
+                  "peer": peer, "popular": pop}
         marked = {k: v for k, v in extras.items() if v >= 0.5}
         top_signal = max(marked, key=lambda k: marked[k]) if marked else "content"
         cand.update({
@@ -333,6 +375,7 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
                 "semantic": semantic,
                 "cosine": round(cosine, 4),
                 "behavior": behavior,
+                "browse": browse,
                 "peer": peer,
                 "popular": pop,
             },
@@ -429,6 +472,7 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
 
     signals_meta = {
         "engaged": len(engaged),
+        "browse": len(browse_weights),
         "co_engaged": len(co_engaged),
         "popular": len(popular),
         "semantic_centroid_terms": len(centroid),
@@ -442,7 +486,7 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
         "max_per_category": MAX_PER_CATEGORY,
         "diversity_lambda": DIVERSITY_LAMBDA,
         "skipped": skipped,
-        "cold_start": not _user_interests(user) and not engaged,
+        "cold_start": not _user_interests(user) and not engaged and not browse_weights,
         "weights": {k: v for k, v in ((f["key"], f["weight"]) for f in (items[0]["factors"] if items else []))},
         "fusion_weights": dict(w),
         "weights_adaptive": dict(w) != dict(FUSION_WEIGHTS),
@@ -474,11 +518,12 @@ def explain(weights: dict | None = None) -> list[dict]:
 
 
 def fusion_explain() -> list[dict]:
-    """五路信号融合说明，与 explain() 的七因子并列展示，解释"最终排序怎么来的"。"""
+    """六路信号融合说明，与 explain() 的七因子并列展示，解释"最终排序怎么来的"。"""
     desc = {
         "content": "七因子加权后的内容匹配度，权重最高，决定「合不合」",
-        "semantic": "与你已加入待办的同类通知、兴趣词的 TF-IDF 余弦相似度",
+        "semantic": "与你加过待办、点开看过、以及填写兴趣的 TF-IDF 余弦相似度",
         "behavior": "该通知是否已被你加入待办（已加入的会排前，但不会重复推）",
+        "browse": "你点开这类通知的次数与停留时长，反映平时真正关心什么",
         "peer": "和你关注过同一批通知的同学，还关注了这条多少次（协同过滤）",
         "popular": "全站加入待办的人次，冷启动时用于兜底排序",
     }
@@ -492,8 +537,8 @@ def pipeline() -> list[str]:
     """五段式推荐流程，供文档与界面共用同一份描述。"""
     return [
         "召回：过滤新闻稿、不可办理、已截止、硬冲突与同题重复副本",
-        "画像：用已加入待办的通知加权构建 TF-IDF 兴趣质心，叠加兴趣词向量",
-        "融合：内容七因子 + 语义相似 + 你的行为 + 同学协同 + 全站热度五路加权",
+        "画像：用待办与浏览记录加权构建 TF-IDF 兴趣质心，叠加兴趣词向量",
+        "融合：内容七因子 + 语义相似 + 待办行为 + 浏览偏好 + 同学协同 + 全站热度六路加权",
         "探索：给首屏尚未出现的冷门主题一点加成，避免信息茧房",
         "重排：同分类最多两席，保证首屏既有相关性又有覆盖面",
     ]
