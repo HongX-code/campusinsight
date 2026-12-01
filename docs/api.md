@@ -344,8 +344,10 @@ C1—C11 校验结果，全程不写入数据库。
 | PUT | `/api/users/{id}` | 修改资料 |
 | DELETE | `/api/users/{id}` | 删除 |
 | GET | `/api/users/{id}/matches` | 个性化匹配，参数 `only_open=true` 只返回未截止 |
-| GET | `/api/users/{id}/recommendations` | 通知推荐位，参数 `limit`（默认 6，1—20）、`include_expired`（默认 false） |
-| GET | `/api/recommendation-model` | 推荐算法说明：七因子权重、五路融合权重、五段式流程、阈值、分类上限、探索加成、冷启动说明 |
+| GET | `/api/users/{id}/recommendations` | 通知推荐位，参数 `limit`（默认 6，1–20）、`include_expired`（默认 false） |
+| GET | `/api/recommendation-model` | 推荐算法说明：七因子权重、六路融合权重、五段式流程、阈值、分类上限、探索加成、画像五档、浏览信号口径 |
+| POST | `/api/users/{id}/views/{notice_id}` | 上报一次浏览，body `{"dwell_seconds": 42, "source": "web"}`，同一通知累加次数与停留时长 |
+| GET | `/api/users/{id}/views` | 浏览画像摘要：看过几条、回看次数、常看类目、阅读深度，不含具体看过哪条 |
 | GET | `/api/users/{id}/agenda` | 时间管理，参数 `days` 默认 30 |
 
 匹配返回结构（`factors` 为七因子的分项贡献，`score` 由加权和映射而来）：
@@ -381,17 +383,17 @@ C1—C11 校验结果，全程不写入数据库。
 三级结论：`match`（符合）、`maybe`（可能符合，存在未明确的资格项或兴趣不相关）、`no`（暂不符合，有硬性冲突）。
 硬冲突时分数会被一并压到阈值以下，不会出现"高分但不符合"的矛盾展示。`reasons` 每条都指向具体判断依据，前端不可省略。
 
-推荐位是**五段式 + 两级个性化**编排（召回 → 画像 → 五路融合 → 探索 → MMR 重排 → AI 精排）。
-`signals` 把五路信号逐项拆开，`fusion` 是加权结果、`explore` 是探索加成、`value` 是重排前得分；
+推荐位是**五段式 + 两级个性化**编排（召回 → 画像 → 六路融合 → 探索 → MMR 重排 → AI 精排）。
+`signals` 把六路信号逐项拆开，`fusion` 是加权结果、`explore` 是探索加成、`value` 是重排前得分；
 `rank_index` 是**卡片上显示的推荐指数**：融合分除以满配参照值 `FUSION_REFERENCE=0.75`
 再映射到 5~98，并以上一条为上限压平，因此列表自上而下一定单调不升；
-`score` 是七因子内容契合分（只算资格与内容，不含语义/行为/热度），
+`score` 是七因子内容契合分（只算资格与内容，不含语义/行为/浏览/同学/热度），
 两个口径不同，界面上把 `rank_index` 作为主数值、`score` 作为括号里的副数值。
-主数值低于副数值是正常的——综合分被行为、热度等信号摊薄，而内容分只看条件与内容；
+主数值低于副数值是正常的——综合分被行为、浏览、热度等信号摊薄，而内容分只看条件与内容；
 这样做是为了让「分」与排序同源，避免出现「75 分排在 72 分下面」这种用户无法核对的情况；
 `why` 是「为什么推给你」的一句话（有 AI 精排时按模型给出的理由，`ai_reason` 保留同值），
 `meta.skipped` 给出每条没推的原因计数（`engaged` 桶统计的是"已加入待办、不再重复推荐"），
-`meta.signals` 是画像摘要，`persona` 是自适应权重，
+`meta.signals` 是画像摘要（含 `browse` 浏览条数），`persona` 是自适应权重，
 `rerank` 是精排结果与降级说明：
 
 ```json
@@ -401,7 +403,7 @@ C1—C11 校验结果，全程不写入数据库。
     { "notice_id": 42, "score": 94, "rank_index": 41, "fit": 0.9569, "category": "科研项目",
       "fusion": 0.7312, "explore": 0.0, "value": 0.7312, "top_signal": "behavior",
       "signals": { "content": 0.95, "semantic": 0.46, "cosine": 0.139,
-                   "behavior": 0.97, "peer": 0.0, "popular": 0.0 },
+                   "behavior": 0.97, "browse": 0.32, "peer": 0.0, "popular": 0.0 },
       "why": "你加入过「科研项目」方向的待办，这条同属一类",
       "ai_reason": "你加入过「科研项目」方向的待办，这条同属一类",
       "notice": { "id": 42, "title": "…", "category": "科研项目",
@@ -418,34 +420,36 @@ C1—C11 校验结果，全程不写入数据库。
     "cold_start": "…", "weights": { "target": 0.28, "…": "…" },
     "algorithm": "fusion-v2", "explore_bonus": 0.035,
     "weights_adaptive": true,
-    "fusion_weights": { "content": 0.4529, "semantic": 0.225, "behavior": 0.1964,
-                        "peer": 0.0828, "popular": 0.043 },
-    "signals": { "engaged": 4, "co_engaged": 0, "popular": 0,
+    "fusion_weights": { "content": 0.4192, "semantic": 0.2045, "behavior": 0.18,
+                        "browse": 0.1125, "peer": 0.0552, "popular": 0.0286 },
+    "signals": { "engaged": 4, "browse": 2, "co_engaged": 0, "popular": 0,
                  "semantic_centroid_terms": ["科研项目", "信息管理与信息系统"],
                  "explored": ["志愿服务"] }
   },
   "persona": {
     "stage": "behavior", "stage_label": "行为驱动",
-    "interest_count": 2, "engaged_count": 4, "peer_users": 0,
+    "interest_count": 2, "engaged_count": 4, "viewed_count": 2,
+    "browse_depth": "normal", "browse_depth_label": "正常阅读", "peer_users": 0,
     "top_categories": ["学科竞赛", "志愿服务", "科研项目"],
-    "weights": { "content": 0.4529, "semantic": 0.225, "behavior": 0.1964,
-                 "peer": 0.0828, "popular": 0.043 },
+    "weights": { "content": 0.4192, "semantic": 0.2045, "behavior": 0.18,
+                 "browse": 0.1125, "peer": 0.0552, "popular": 0.0286 },
     "note": "已积累 4 条待办行为，优先按你实际办过的事情排序"
   },
   "rerank": { "engine": "rule", "applied": false,
               "note": "大模型未配置或暂不可用，使用规则排序与规则理由" },
-  "signals_meta": { "engaged": 4, "co_engaged": 0, "popular": 0,
+  "signals_meta": { "engaged": 4, "browse": 2, "co_engaged": 0, "popular": 0,
                     "peer_users": 0, "half_life_days": 90.0 }
 }
 ```
 
-五路信号的技术实现与降级方式：
+六路信号的技术实现与降级方式：
 
 | 信号 | 技术 | 说明 |
 | --- | --- | --- |
-| `content` | 七因子加权 `fit` | 适用对象与硬条件决定主导权重（基准 0.54） |
+| `content` | 七因子加权 `fit` | 适用对象与硬条件决定主导权重（基准 0.50） |
 | `semantic` | 纯标准库 TF-IDF + 稀疏余弦 | 余弦除以参照值 0.30 截断到 1.0；无 numpy、无 embedding 服务，离线可用 |
 | `behavior` | 待办行为 90 天半衰期衰减 | 用户真正点过的比自填兴趣更可信 |
+| `browse` | 详情页点开次数 × 停留时长，45 天半衰期 | 看过却没加待办＝感兴趣但犹豫；停留 <5 秒只算扫过，回看增益封顶 1.6 |
 | `peer` | 其他用户待办集合交集计数 | 同侪协同，冷启动补充 |
 | `popular` | 加入待办人数对数平滑 | 线性归一会在「只有 1 人加入」时给满分热度 |
 
@@ -453,14 +457,18 @@ C1—C11 校验结果，全程不写入数据库。
 `/api/recommendation-model` 的 `fusion`。`meta.weights_adaptive=true` 表示这次不是基准权重，
 界面上要说明"权重按你的证据量级调整过"，否则用户会以为别人看到的顺序也和自己一样。
 
-画像阶段（`services/persona.py`）四档，按证据量级判定、每路裁剪到基准 40%~160% 后归一化：
+画像阶段（`services/persona.py`）五档，按证据量级判定、每路裁剪到基准 40%~160% 后归一化：
 
 | 阶段 | 判定 | 权重倾向 |
 | --- | --- | --- |
-| `cold` 冷启动 | 无兴趣、无待办 | 语义 1.1×、热度 1.45×、行为 0.4× |
-| `interest` 兴趣驱动 | 只填了兴趣 | 内容 1.12×、语义 1.15×、行为 0.55× |
-| `balanced` 综合画像 | 1~2 条待办 | 行为 1.25×、同学 1.1×、内容 0.95× |
+| `cold` 冷启动 | 无兴趣、无待办、无浏览 | 语义 1.1×、热度 1.45×、行为 0.4×、浏览 0.4× |
+| `interest` 兴趣驱动 | 只填了兴趣 | 内容 1.12×、语义 1.15×、行为 0.55×、浏览 0.55× |
+| `browse` 浏览驱动 | 无待办但有浏览记录 | 浏览 1.6×、语义 1.15×、内容 0.95×、行为 0.45× |
+| `balanced` 综合画像 | 1~2 条待办 | 行为 1.25×、浏览 1.2×、同学 1.1×、内容 0.95× |
 | `behavior` 行为驱动 | ≥3 条待办 | 行为 1.6×、同学 1.35×、内容 0.82×、热度 0.7× |
+
+浏览驱动这一档是为「只看不办」的人准备的：待办是强意愿但一个学期加不了几条，
+只靠待办做画像大部分人永远停在冷启动，所以有浏览记录就单独进一档、把浏览路的权重抬上去。
 
 AI 精排（`services/rerank.py`）只在**前 8 条候选**上调整顺序并写一句 ≤30 字的理由，三条硬守卫：
 

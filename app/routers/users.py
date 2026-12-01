@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database.connection import get_db
 from app.database.models import Notice, NoticeAnalysis, User, UserTask
-from app.serializers import TaskIn, TaskUpdate, UserIn, analysis_to_dict, task_to_dict
+from app.serializers import TaskIn, TaskUpdate, UserIn, ViewIn, analysis_to_dict, task_to_dict
+from app.services.browsing import build_browse_profile, describe_browse, record_view
 from app.services.interest import build_signals, describe_signals
 from app.services.matcher import match_one
 from app.services.persona import adapt_weights, build_persona, describe as describe_persona
@@ -230,7 +231,7 @@ def get_recommendations(
 
 @router.get("/recommendation-model")
 def recommendation_model():
-    """推荐模型说明：七因子 + 五路融合 + 五段流程 + 画像自适应 + 精排守卫，界面可据此展示「算法怎么看」。"""
+    """推荐模型说明：七因子 + 六路融合 + 五段流程 + 画像自适应 + 精排守卫，界面可据此展示「算法怎么看」。"""
     from app.services.matcher import MATCH_THRESHOLD
     from app.services.persona import BASE_WEIGHTS as PERSONA_BASE, MAX_RATIO, MIN_RATIO
     from app.services.recommender import DIVERSITY_LAMBDA, MAX_PER_CATEGORY
@@ -250,15 +251,58 @@ def recommendation_model():
             "min_ratio": MIN_RATIO,
             "max_ratio": MAX_RATIO,
             "stages": [
-                "冷启动：兴趣与行为都没有，靠语义与全站热度排",
-                "兴趣驱动：有兴趣无行为，内容与语义主导",
-                "综合画像：有少量待办，行为路开始参与",
+                "冷启动：兴趣、待办与浏览都没有，靠语义与全站热度排",
+                "兴趣驱动：只填了兴趣，内容与语义主导",
+                "浏览驱动：只看没办，用浏览记录推断兴趣方向",
+                "综合画像：有待办也有浏览，行为与浏览一起参与",
                 "行为驱动：待办 ≥3 条，行为与同侪主导",
             ],
         },
+        "browse": {
+            "signal": "点开详情的次数与停留时长，按 45 天半衰期衰减",
+            "half_life_days": 45.0,
+            "depth_levels": ["快速扫过", "浏览", "阅读", "细读"],
+        },
         "rerank": describe_rerank(),
-        "cold_start": "未填写兴趣且没有待办行为时，兴趣与协同两路归零，由适用对象、专业限制、时效与全站热度主导排序",
+        "cold_start": "未填写兴趣、没有待办也没有浏览记录时，行为与浏览两路归零，由适用对象、专业限制、时效与全站热度主导排序",
     }
+
+
+@router.post("/users/{user_id}/views/{notice_id}")
+def record_notice_view(
+    user_id: int,
+    notice_id: int,
+    payload: ViewIn | None = None,
+    db: Session = Depends(get_db),
+):
+    """上报一次浏览：前端在详情抽屉关闭时调用，携带停留时长。
+
+    不上报不会影响任何功能——只是这位用户的浏览偏好少一条证据。
+    快按 Esc、看两秒就关的，停留时长短，权重自然低，不会被当成兴趣。
+    """
+    _get_user(db, user_id)
+    if not db.get(Notice, notice_id):
+        raise HTTPException(status_code=404, detail="通知不存在")
+    body = payload or ViewIn()
+    row = record_view(db, user_id, notice_id,
+                      dwell_seconds=body.dwell_seconds, source=body.source)
+    return {
+        "ok": True,
+        "notice_id": row.notice_id,
+        "view_count": row.view_count,
+        "dwell_seconds": row.dwell_seconds,
+    }
+
+
+@router.get("/users/{user_id}/views")
+def list_views(user_id: int, db: Session = Depends(get_db)):
+    """浏览画像摘要：给「我的匹配」页展示「根据你最近看过的通知推断兴趣方向」。
+
+    只返回数量与类目结论，不返回具体看过哪条——避免把浏览记录当成可围观的信息。
+    """
+    _get_user(db, user_id)
+    browse = build_browse_profile(db, user_id)
+    return describe_browse(browse)
 
 
 @router.get("/users/{user_id}/tasks")

@@ -1,7 +1,7 @@
 """AI 精排：把融合排序后的前 N 条交给模型复核，只做「顺序微调 + 一句推荐理由」。
 
 为什么需要精排：
-    五路融合是**打分式**的——它把「内容 / 语义 / 行为 / 协同 / 热度」压成一个数字，
+    六路融合是**打分式**的——它把「内容 / 语义 / 行为 / 浏览 / 协同 / 热度」压成一个数字，
     排序稳定、可解释，但它不会读通知正文里那句「限大三及以上、需指导教师签字」。
     这类"读了才知道"的细节，恰恰是学生判断要不要办的关键。
 
@@ -50,9 +50,13 @@ def _profile_line(user: dict, persona: dict | None) -> str:
     ]
     if persona:
         parts.append(f"画像阶段={persona.get('stage_label') or ''}")
+        if persona.get("viewed_count"):
+            parts.append(f"最近看过 {persona.get('viewed_count')} 条通知"
+                         f"（{persona.get('browse_depth_label') or '浏览'}）")
         tops = persona.get("top_categories") or []
         if tops:
-            parts.append(f"行为偏好的类目={'、'.join(tops)}")
+            label = "常看的类目" if persona.get("viewed_count") and not persona.get("engaged_count") else "行为偏好的类目"
+            parts.append(f"{label}={'、'.join(tops)}")
     return "；".join(p for p in parts if p)
 
 
@@ -81,29 +85,34 @@ def _clean_reason(text: str) -> str:
 
 
 def _rule_reason(item: dict, persona: dict | None) -> str:
-    """规则兜底理由：按「说得多具体」排序——先行为，再直接兴趣命中，最后语义与类目。
+    """规则兜底理由：按「说得多具体」排序——先行为，再浏览，再直接兴趣命中，最后语义与类目。
 
-    措辞要贴合信号的真实来源——没有待办历史时语义质心来自兴趣词，
+    措辞要贴合信号的真实来源——没有待办历史时语义质心来自兴趣词或浏览记录，
     这时说「和你处理过的通知接近」是错的，用户会以为是别人的数据。
     """
     signals = item.get("signals") or {}
     engaged_n = (persona or {}).get("engaged_count") or 0
+    viewed_n = (persona or {}).get("viewed_count") or 0
     cat = item.get("category") or "校园通知"
     interests = (persona or {}).get("interests") or []
     tops = (persona or {}).get("top_categories") or []
 
     if signals.get("behavior", 0) >= 0.5:
         return f"你加入过「{cat}」方向的待办，这条同属一类"
+    if signals.get("browse", 0) >= 0.5:
+        return f"你最近看过「{cat}」类的通知，这条同属一类"
     if signals.get("peer", 0) >= 0.5:
         return "关注同类通知的同学也加入了这条"
     # 类目直接命中填写的兴趣，是最能被用户自己核对的理由，排在语义之前
     if cat in interests:
         return f"「{cat}」正是你填写的兴趣方向"
     if tops and cat in tops:
-        return f"你常办「{cat}」类的通知"
+        return f"你常看「{cat}」类的通知" if viewed_n and not engaged_n else f"你常办「{cat}」类的通知"
     if signals.get("semantic", 0) >= 0.35:
         if engaged_n > 0:
             return "主题和你处理过的通知接近"
+        if viewed_n > 0:
+            return "主题和你最近看过的通知接近"
         return "主题与你填写的兴趣方向接近"
     deadline = item.get("deadline")
     if deadline:

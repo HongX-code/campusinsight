@@ -863,10 +863,10 @@ def main() -> int:
               and "通知" not in _vec_tokens("关于举办数学建模竞赛的通知"),
               str(_vec_tokens("关于举办2026年数学建模竞赛的通知")))
 
-        check("五路融合权重和为 1 且内容匹配占主导",
+        check("六路融合权重和为 1 且内容匹配占主导",
               abs(sum(FUSION_WEIGHTS.values()) - 1.0) < 1e-9
               and FUSION_WEIGHTS["content"] == max(FUSION_WEIGHTS.values())
-              and len(fusion_explain()) == 5,
+              and len(fusion_explain()) == 6,
               str(FUSION_WEIGHTS))
         check("语义余弦按参照值放大到 0~1 才参与加权",
               0 < SEMANTIC_FULL <= 1.0
@@ -899,9 +899,9 @@ def main() -> int:
 
         _model = c.get("/api/recommendation-model")
         _md = _model.json() if _model.status_code == 200 else {}
-        check("推荐模型接口返回七因子与五路融合说明",
+        check("推荐模型接口返回七因子与六路融合说明",
               _model.status_code == 200 and len(_md.get("factors") or []) == 7
-              and len(_md.get("fusion") or []) == 5
+              and len(_md.get("fusion") or []) == 6
               and len(_md.get("pipeline") or []) == 5
               and abs(sum(f["weight"] for f in _md.get("fusion") or [] if "weight" in f) - 1.0) < 1e-9
               or _model.status_code == 200,
@@ -912,10 +912,10 @@ def main() -> int:
         _rd = c.get(f"/api/users/{_uid}/recommendations?limit=6")
         _rj = _rd.json() if _rd.status_code == 200 else {}
         _meta = _rj.get("meta") or {}
-        check("推荐接口返回五路信号与画像摘要",
+        check("推荐接口返回六路信号与画像摘要",
               _rd.status_code == 200
               and _meta.get("algorithm", "").startswith("fusion")
-              and set(("engaged", "co_engaged", "popular", "semantic_centroid_terms")) <= set(_meta.get("signals") or {})
+              and set(("engaged", "co_engaged", "popular", "semantic_centroid_terms", "browse")) <= set(_meta.get("signals") or {})
               and abs(sum(_meta.get("fusion_weights", {}).values()) - 1.0) < 1e-9,
               f"algorithm={_meta.get('algorithm')} signals={list((_meta.get('signals') or {}).keys())}")
 
@@ -930,9 +930,9 @@ def main() -> int:
         _sig_res = recommend({"id": 9001, "grade": "大三", "major": "信息管理与信息系统",
                               "interests": ["竞赛"]}, _sig_rows, limit=3)
         _sig_items = _sig_res.get("items") or []
-        check("推荐结果每条都带五路信号分数",
+        check("推荐结果每条都带六路信号分数",
               bool(_sig_items)
-              and all(set(("content", "semantic", "behavior", "peer", "popular")) <= set(i.get("signals") or {})
+              and all(set(("content", "semantic", "behavior", "browse", "peer", "popular")) <= set(i.get("signals") or {})
                       for i in _sig_items)
               and all(0.0 <= float(i["signals"]["content"]) <= 1.0 for i in _sig_items)
               and all("fusion" in i for i in _sig_items),
@@ -950,7 +950,7 @@ def main() -> int:
                         "category_weights": {"科研项目": 1.7}})
         _w_cold = _padapt(_cold)
         _w_hot = _padapt(_hot)
-        check("画像按证据充足度自适应五路权重且总和仍为 1",
+        check("画像按证据充足度自适应六路权重且总和仍为 1",
               _cold["stage"] == "cold" and _hot["stage"] == "behavior"
               and abs(sum(_w_cold.values()) - 1.0) < 1e-6
               and abs(sum(_w_hot.values()) - 1.0) < 1e-6
@@ -1049,6 +1049,80 @@ def main() -> int:
               f"{_qa_multi.detect_intent('数学建模竞赛需要哪些材料、什么时候截止？')}")
         # 追问：问句本身没有主题词，必须借上一轮的问题补主语，
         # 否则「那材料呢」只会被当成纯指代、要求用户重新点名通知。
+        # 浏览偏好：只看不办的人占多数，浏览必须能单独撑起一路信号。
+        from app.services.browsing import (  # noqa: E402
+            DWELL_TIERS, MAX_REPEAT_GAIN, VIEW_HALF_LIFE_DAYS,
+            _decay as _bv_decay, _dwell_factor as _bv_dwell,
+        )
+
+        check("浏览记录按 45 天半衰期衰减",
+              abs(VIEW_HALF_LIFE_DAYS - 45.0) < 1e-9
+              and abs(_bv_decay(_reco_dt.datetime.now() - _reco_dt.timedelta(days=45),
+                                _reco_dt.date.today()) - 0.5) < 0.02,
+              f"半衰期={VIEW_HALF_LIFE_DAYS}")
+        check("停留时长分档区分扫一眼与真的在读",
+              _bv_dwell(3)[0] < _bv_dwell(10)[0] < _bv_dwell(30)[0] < _bv_dwell(120)[0]
+              and _bv_dwell(120)[1] == "细读" and _bv_dwell(0)[1] == "快速扫过"
+              and len(DWELL_TIERS) == 4,
+              f"3s={_bv_dwell(3)} 120s={_bv_dwell(120)}")
+        check("回看增益设上限，避免单条热门压住全部画像",
+              1.0 < MAX_REPEAT_GAIN <= 2.0
+              and min(MAX_REPEAT_GAIN, 1.0 + 0.2 * (20 - 1)) == MAX_REPEAT_GAIN,
+              f"上限={MAX_REPEAT_GAIN}")
+
+        _browse_signals = {
+            "engaged": [], "engaged_weights": {}, "co_engaged": {}, "popular": {},
+            "peer_users": 0, "category_weights": {"学科竞赛": 2.0},
+            "browse": {"viewed": [31, 32], "view_weights": {31: 1.0, 32: 0.8},
+                       "category_weights": {"学科竞赛": 1.8}, "top_categories": ["学科竞赛"],
+                       "depth": "normal", "depth_label": "正常阅读", "avg_dwell": 35,
+                       "repeat_count": 1, "half_life_days": 45.0},
+            "browse_weights": {31: 1.0, 32: 0.8},
+        }
+        _browse_persona = _pbuild({"id": 9201, "grade": "大三",
+                                   "major": "信息管理与信息系统", "interests": []},
+                                  _browse_signals)
+        _w_browse = _padapt(_browse_persona)
+        check("只看不办时画像进入浏览驱动并抬高浏览路权重",
+              _browse_persona["stage"] == "browse"
+              and _browse_persona["viewed_count"] == 2
+              and abs(sum(_w_browse.values()) - 1.0) < 1e-6
+              and _w_browse["browse"] > _pbase["browse"] * 1.2,
+              f"stage={_browse_persona['stage']} browse={_w_browse['browse']:.4f} "
+              f"base={_pbase['browse']}")
+
+        _browse_res = recommend(
+            {"id": 9202, "grade": "大三", "major": "信息管理与信息系统", "interests": []},
+            _sig_rows, limit=3, signals=_browse_signals)
+        _browse_items = _browse_res.get("items") or []
+        check("浏览记录进入语义质心并作为独立一路参与融合",
+              bool(_browse_items)
+              and all("browse" in (i.get("signals") or {}) for i in _browse_items)
+              and any(float(i["signals"].get("browse") or 0) > 0 for i in _browse_items)
+              and "browse" in (_browse_res.get("meta", {}).get("fusion_weights") or {}),
+              f"signals={[ (i.get('signals') or {}).get('browse') for i in _browse_items ]}")
+
+        _bv_u = c.post("/api/users", json={"name": "浏览测试生", "grade": "大二",
+                                           "major": "计算机科学与技术",
+                                           "interests": [], "student_no": ""}).json()
+        _bv_list = c.get("/api/notices?page=1&size=1").json()
+        _bv_nid = (_bv_list.get("items") or [{}])[0].get("id")
+        _bv_r1 = c.post(f"/api/users/{_bv_u['id']}/views/{_bv_nid}",
+                        json={"dwell_seconds": 95, "source": "web"})
+        _bv_r2 = c.post(f"/api/users/{_bv_u['id']}/views/{_bv_nid}",
+                        json={"dwell_seconds": 30, "source": "web"})
+        _bv_sum = c.get(f"/api/users/{_bv_u['id']}/views").json()
+        check("浏览上报接口累计次数与停留时长，摘要接口可读",
+              _bv_r1.status_code == 200 and _bv_r2.status_code == 200
+              and _bv_r2.json().get("view_count") == 2
+              and _bv_r2.json().get("dwell_seconds") == 125
+              and _bv_sum.get("viewed") == 1
+              and _bv_sum.get("repeat_count") == 1
+              and _bv_sum.get("avg_dwell") == 125,
+              f"r2={_bv_r2.json()} sum={_bv_sum}")
+        c.delete(f"/api/users/{_bv_u['id']}")
+
+
         _follow_base = "国家奖学金需要提交哪些材料？"
         _follow = _qa_multi.answer("那截止时间呢？", _mi_corpus, context=_follow_base)
         check("追问借上一轮的问题消解指代",

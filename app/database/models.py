@@ -191,6 +191,30 @@ class NoticeConflict(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
 
+class UserView(Base):
+    """浏览足迹：学生点开过哪条通知、看了多久。
+
+    「加入待办」是强意愿，但绝大多数人只是看看——只看不办恰恰是最多的行为。
+    只靠待办做画像，一个学期没加过待办的人就永远是冷启动。所以把「点开详情」
+    记为一次浏览，用停留时长区分「扫一眼」和「仔细读」，作为兴趣导向的第一手证据。
+
+    同一用户同一条通知不重复插行，只累加次数与停留时长（见 notice_id 唯一约束），
+    这样表不会因为反复点击无限膨胀，统计时也天然带上了「回看次数」这个深度信号。
+    """
+
+    __tablename__ = "user_views"
+    __table_args__ = (UniqueConstraint("user_id", "notice_id", name="uq_user_view_notice"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    notice_id: Mapped[int] = mapped_column(ForeignKey("notices.id", ondelete="CASCADE"), index=True)
+    view_count: Mapped[int] = mapped_column(Integer, default=1, comment="累计点开次数")
+    dwell_seconds: Mapped[int] = mapped_column(Integer, default=0, comment="累计停留秒数")
+    source: Mapped[str] = mapped_column(String(16), default="web", comment="web/mp/notices")
+    first_view_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    last_view_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+
 class NoticeChecklist(Base):
     """办理清单拆解：把「报名要准备什么」拆成可勾选的原子步骤。
 

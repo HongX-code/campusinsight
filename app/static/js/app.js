@@ -745,20 +745,49 @@ function applyQuick(q) {
 }
 
 /* ---------------- 通知详情 · AI Structured Insight ---------------- */
-async function openNotice(id) {
+/* 浏览足迹：从哪里打开的、什么时候打开的。关闭抽屉时上报停留时长，
+   服务端据此推断「平时关心哪类通知」，作为推荐的第六路信号。
+   只上报，不阻塞：任何失败都静默跳过，浏览记录缺失不影响任何功能。 */
+const viewTracker = { noticeId: 0, startedAt: 0, userId: 0, source: "web" };
+
+function beginViewTrack(id, source) {
+  const u = state.currentUser;
+  viewTracker.noticeId = Number(id) || 0;
+  viewTracker.startedAt = Date.now();
+  viewTracker.userId = u ? Number(u.id) : 0;
+  viewTracker.source = source || "web";
+}
+
+function flushViewTrack() {
+  const id = viewTracker.noticeId;
+  const uid = viewTracker.userId;
+  if (!id || !uid || !viewTracker.startedAt) return;
+  /* 上限 1 小时：开着页面去吃饭不该被算成"读了 3 小时" */
+  const dwell = Math.min(3600, Math.max(0, Math.round((Date.now() - viewTracker.startedAt) / 1000)));
+  viewTracker.noticeId = 0;
+  viewTracker.startedAt = 0;
+  api(`/api/users/${uid}/views/${id}`, {
+    method: "POST",
+    body: { dwell_seconds: dwell, source: viewTracker.source },
+  }).catch(() => { /* 浏览记录是锦上添花，失败不打扰用户 */ });
+}
+
+async function openNotice(id, source) {
   $("#drawer").classList.add("open");
   $("#drawerMask").classList.add("open");
   $("#drawerTitle").textContent = "正在读取…";
   $("#drawerMeta").textContent = "";
   $("#drawerBody").innerHTML = `${skeletonRows(2, "sk-card")}${skeletonCards(2, 72, "sk-grid")}`;
   try {
-    const n = await api("/api/notices/" + id);
+    const n = await api("/api/notices/" + id, { cache: 30000 });
     state.currentNotice = n;
     renderDrawer(n);
+    /* 只有真的读到内容才算一次浏览：加载失败不该记成"看过" */
+    beginViewTrack(id, source || "web");
   } catch (e) {
     /* 抽屉是单条取数，重试要按这条通知重开，而不是刷新整个列表 */
     $("#drawerTitle").textContent = "读取失败";
-    failBlock("#drawerBody", e, "drawer", () => openNotice(id));
+    failBlock("#drawerBody", e, "drawer", () => openNotice(id, source));
   }
 }
 
@@ -766,6 +795,7 @@ function closeDrawer() {
   $("#drawer").classList.remove("open");
   $("#drawerMask").classList.remove("open");
   state.currentNotice = null;
+  flushViewTrack();
 }
 
 /* 点击「原文依据」→ 在正文中定位并高亮，形成「AI 结论 → 字段 → 原文」闭环 */
@@ -1366,6 +1396,7 @@ async function loadRecommendations(u) {
     /* 把「用了哪几路信号」说出来，用户才知道推荐位不是随机排的 */
     const used = [];
     if (sig.engaged) used.push(`${sig.engaged} 条待办做画像`);
+    if (sig.browse) used.push(`${sig.browse} 条浏览记录`);
     if (sig.semantic_centroid_terms) used.push("语义兴趣向量");
     if (sig.peer_users) used.push(`${sig.peer_users} 位同学的行为`);
     /* 画像阶段与精排来源也要说清楚：权重按人调整过、理由是大模型写还是规则写的。
@@ -1394,6 +1425,7 @@ async function loadRecommendations(u) {
         ["内容", sg.content],
         ["语义", sg.semantic],
         ["偏好", sg.behavior],
+        ["常看", sg.browse],
         ["同学", sg.peer],
         ["热度", sg.popular],
       ].filter(([, v]) => Number(v) >= 0.05)
@@ -1405,7 +1437,7 @@ async function loadRecommendations(u) {
           <div class="reco-line">
             <span class="tag" data-cat="${cat}">${cat}</span>
             <span class="reco-t">${esc(r.notice.title)}</span>
-            <span class="score" title="综合推荐指数：把内容契合、语义相近、历史偏好、同学行为、全站热度五路信号加权后换算成百分制，列表自上而下依次不升">${rank} 分<i class="score-sub" title="只看内容与资格条件的契合分，不含其它四路信号，所以通常会高于综合分">内容契合 ${fitScore}</i></span>
+            <span class="score" title="综合推荐指数：把内容契合、语义相近、历史偏好、浏览偏好、同学行为、全站热度六路信号加权后换算成百分制，列表自上而下依次不升">${rank} 分<i class="score-sub" title="只看内容与资格条件的契合分，不含其它五路信号，所以通常会高于综合分">内容契合 ${fitScore}</i></span>
           </div>
           <div class="reco-why">${esc(r.why || "")}</div>
           ${chips ? `<div class="reco-sigs">${chips}</div>` : ""}
@@ -1442,17 +1474,19 @@ async function toggleRecoExplain() {
       const stages = (pn.stages || []).map((s) => `<li>${esc(s)}</li>`).join("");
       const rk = d.rerank || {};
       const guards = (rk.guards || []).map((s) => `<li>${esc(s)}</li>`).join("");
+      const br = d.browse || {};
       box.innerHTML = `<div class="rx-title">五段式推荐流程</div>
         <ol class="rx-pipe">${pipe}</ol>
         <div class="rx-title">第一步：内容七因子加权（满分 98，${d.threshold} 分以上判为符合）</div>
         ${rows}
-        <div class="rx-title">第二步：五路信号融合（最终排序得分）</div>
+        <div class="rx-title">第二步：六路信号融合（最终排序得分）</div>
         ${fusion}
         ${stages ? `<div class="rx-title">第三步：按你的证据量级自适应（每路权重可压到基准的 ${Math.round((pn.min_ratio || 0.4) * 100)}%，最多放大到 ${Math.round((pn.max_ratio || 1.6) * 100)}%）</div>
         <ol class="rx-pipe">${stages}</ol>` : ""}
         ${guards ? `<div class="rx-title">第四步：AI 精排只调顺序，不编造候选</div>
         <ol class="rx-pipe">${guards}</ol>
         <div class="rx-note">${esc(rk.fallback || "")}</div>` : ""}
+        ${br.signal ? `<div class="rx-note">浏览偏好：${esc(br.signal)}</div>` : ""}
         <div class="rx-note">${esc(d.cold_start || "")}</div>`;
       box.dataset.loaded = "1";
     } catch (e) {

@@ -170,6 +170,17 @@ class TaskUpdate(BaseModel):
     remind_time: str | None = None
 
 
+class ViewIn(BaseModel):
+    """浏览上报：前端在详情抽屉关闭时上报停留时长。
+
+    dwell_seconds 由前端测量并截断到 3600 秒以内，服务端仍会再夹一次上限，
+    避免脏数据把「平均停留时长」这一栏拉爆。
+    """
+
+    dwell_seconds: int = Field(default=0, ge=0, le=3600)
+    source: str = Field(default="web", max_length=16)
+
+
 class AskIn(BaseModel):
     query: str = Field(min_length=1, max_length=300)
     top_k: int = Field(default=3, ge=1, le=10)
