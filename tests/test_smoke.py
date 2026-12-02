@@ -1793,6 +1793,18 @@ def main() -> int:
         check("装饰性图标 SVG 全部对读屏隐藏",
               len(_svg_tags) > 0 and len(_svg_tags) == len(_svg_quiet),
               f"共 {len(_svg_tags)} 个 svg，其中 {len(_svg_quiet)} 个已隐藏")
+        # 可点击的通知卡片是 <div role="button">，鼠标能点但键盘默认到不了。
+        # 必须同时满足：语义角色与 tabindex、可投影的 data 属性、Enter/空格代理、
+        # 以及焦点在内部按钮时不重复触发的保护。
+        _open_cards = re.findall(r'<div class="[^"]*"[^>]*onclick="openNotice\([^)]*\)"[^>]*>', app_src)
+        _kbd_cards = [c for c in _open_cards
+                      if 'role="button"' in c and 'tabindex="0"' in c and 'data-open-notice=' in c]
+        _kbd_delegate = ("data-open-notice" in app_src
+                         and "e.key === \"Enter\" || e.key === \" \"" in app_src
+                         and "e.target.closest?.(\"button, a, input, textarea, select\")" in app_src)
+        check("可点击通知卡片支持键盘打开",
+              len(_open_cards) >= 6 and len(_open_cards) == len(_kbd_cards) and _kbd_delegate,
+              f"可点卡片 {len(_open_cards)}，带键盘语义 {len(_kbd_cards)}，键盘代理={_kbd_delegate}")
         # 流畅统一性：缓存 / 重复点击 / 忙碌态 / 骨架占位。
         # 这四类问题在浏览器里只表现为「请求多了几次」「按钮能连点」，
         # 没有报错、数据也不脏，只能靠源码断言钉住。
