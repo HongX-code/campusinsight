@@ -491,7 +491,7 @@ async function renderHome() {
           const score = Math.max(5, Math.min(98, m.score));
           const lv = score >= 85 ? "" : score >= 72 ? "mid" : "low";
           const good = (m.reasons || []).filter((r) => r.type === "good").slice(0, 4);
-          return `<div class="opp-card ${lv}" onclick="openNotice(${m.notice.id})">
+          return `<div class="opp-card ${lv}" role="button" tabindex="0" data-open-notice="${m.notice.id}" onclick="openNotice(${m.notice.id})">
             <div class="opp-top">
               <span class="tag" data-cat="${esc(m.notice.category)}">${esc(m.notice.category)}</span>
               <span class="tag ai">AI 匹配</span>
@@ -516,7 +516,7 @@ async function renderHome() {
     /* 即将截止 */
     $("#homeDue").innerHTML = agenda.length
       ? agenda.slice(0, 5).map((x) => `
-        <div class="due-item" onclick="openNotice(${x.notice_id})">
+        <div class="due-item" role="button" tabindex="0" data-open-notice="${x.notice_id}" onclick="openNotice(${x.notice_id})">
           <div class="due-main">
             <div class="due-title">${esc(x.title)}</div>
             <div class="due-meta">${esc(x.category)} · ${esc(x.deadline)} 截止</div>
@@ -612,7 +612,7 @@ async function renderDashboard() {
 
     $("#deadlineList").innerHTML = d.deadlines.length
       ? d.deadlines.slice(0, 6).map((x) => `
-        <div class="list-item" onclick="openNotice(${x.notice_id})">
+        <div class="list-item" role="button" tabindex="0" data-open-notice="${x.notice_id}" onclick="openNotice(${x.notice_id})">
           <div class="li-main">
             <div class="li-title">${esc(x.title)}</div>
             <div class="li-meta"><span>${esc(x.category)}</span><span>${esc(x.deadline)}</span></div>
@@ -696,7 +696,7 @@ async function renderNotices() {
       $("#noticeList").innerHTML = d.items.map((n) => {
         const a = n.analysis;
         const news = a && a.actionable === false;
-        return `<div class="notice-card" onclick="openNotice(${n.id})">
+        return `<div class="notice-card" role="button" tabindex="0" data-open-notice="${n.id}" onclick="openNotice(${n.id})">
           <div class="nc-top">
             <span class="tag" data-cat="${esc(n.category)}">${esc(n.category)}</span>
             ${a && a.genre === "news" ? '<span class="tag genre-news">新闻资讯</span>' : ""}
@@ -1335,7 +1335,7 @@ async function renderMatch() {
     const lvName = { match: "符合", maybe: "可能符合", no: "暂不符合" };
     $("#matchList").innerHTML = d.items.map((m) => {
       const score = Math.max(5, Math.min(98, m.score));
-      return `<div class="match-card lv-${m.level}" onclick="openNotice(${m.notice.id})">
+      return `<div class="match-card lv-${m.level}" role="button" tabindex="0" data-open-notice="${m.notice.id}" onclick="openNotice(${m.notice.id})">
         <div class="match-head">
           <span class="tag" data-cat="${esc(m.notice.category)}">${esc(m.notice.category)}</span>
           <div class="t">${esc(m.notice.title)}</div>
@@ -1431,7 +1431,7 @@ async function loadRecommendations(u) {
       ].filter(([, v]) => Number(v) >= 0.05)
         .map(([k, v]) => `<span class="rsig">${k} ${Math.round(Number(v) * 100)}%</span>`)
         .join("");
-      return `<div class="reco-card" onclick="openNotice(${r.notice_id})">
+      return `<div class="reco-card" role="button" tabindex="0" data-open-notice="${r.notice_id}" onclick="openNotice(${r.notice_id})">
         <div class="reco-rank">${i + 1}</div>
         <div class="reco-body">
           <div class="reco-line">
@@ -1651,7 +1651,7 @@ async function askQuestion() {
       timeout: 75000,
     });
     const cites = (d.citations || []).map((c) => `
-      <div class="cite" onclick="openNotice(${c.notice_id})">
+      <div class="cite" role="button" tabindex="0" data-open-notice="${c.notice_id}" onclick="openNotice(${c.notice_id})">
         <b>[${c.index}]</b>
         <div class="cite-body">
           <span class="cite-title">${esc(c.title)}</span>
@@ -1807,7 +1807,7 @@ async function renderTasks() {
 
     $("#agendaList").innerHTML = agenda.length
       ? agenda.map((x) => `
-        <div class="list-item" onclick="openNotice(${x.notice_id})">
+        <div class="list-item" role="button" tabindex="0" data-open-notice="${x.notice_id}" onclick="openNotice(${x.notice_id})">
           <div class="li-main">
             <div class="li-title">${esc(x.title)}</div>
             <div class="li-meta"><span>${esc(x.category)}</span><span>${esc(x.deadline)}</span></div>
@@ -2704,6 +2704,17 @@ function bindEvents() {
     if (e.key === "Escape") {
       if ($("#loginMask")?.classList.contains("open")) { closeLogin(); return; }
       closeDrawer(); closeModal(); closeSheet();
+    }
+    // 通知卡片是 <div role="button">，默认不能用键盘激活。
+    // 统一在这里代理 Enter / 空格：焦点在卡片上时打开详情；
+    // 焦点在卡片内部的按钮 / 链接上时交给它们自己处理，避免重复触发。
+    if (e.key === "Enter" || e.key === " ") {
+      if (e.target.closest?.("button, a, input, textarea, select")) return;
+      const card = e.target.closest?.("[data-open-notice]");
+      if (card) {
+        e.preventDefault();
+        openNotice(Number(card.dataset.openNotice));
+      }
     }
   });
 }

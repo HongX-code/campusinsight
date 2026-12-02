@@ -216,6 +216,7 @@
 - 对话框语义：详情抽屉、录入弹窗、登录弹窗都是 `role="dialog"` + `aria-modal="true"` + `aria-labelledby` 指向各自标题；纯图形关闭按钮一律带 `aria-label`。登录弹窗打开时把焦点交给第一张角色卡片，关闭后还给触发它的顶栏头像按钮，Esc 也只关当前这一层，避免键盘用户焦点落到 body 上丢失上下文；
 - 页签语义：`.qa-tabs` 是 `role="tablist"`，两个 `.seg-btn` 是 `role="tab"` 并用 `aria-controls` 绑定 `.qa-pane` 的 `role="tabpanel"` + `aria-labelledby`；采用漫游 tabindex（只有激活页签是 `tabindex="0"`），支持左右方向键循环、`Home`/`End` 跳到首尾；
 - 操作反馈：`#toast` 是 `role="status"` + `aria-live="polite"` + `aria-atomic="true"` 的 live region，读屏会在「已加入待办」「保存失败」这类操作后直接播报，不必再去找视觉提示；
+- 可点击卡片：8 处打开详情的通知卡片（首页机会 / 截止、看板截止、通知列表、匹配、推荐位、引用卡、时间轴）都是 `<div>`，补齐 `role="button"` + `tabindex="0"` + `data-open-notice`，再由一个全局 `keydown` 代理统一处理 Enter / 空格；焦点在卡片内部的按钮 / 链接上时直接返回，避免一次按键既触发按钮又打开抽屉。焦点环复用 `[role="button"][tabindex="0"]:focus-visible`，与按钮同色；
 - 加载态：所有取数视图在等待期间渲染 `.skeleton` 灰块（`skeletonRows()` / `skeletonCards()`），不用「加载中…」这类会跳动的文字占位；灰块尺寸与最终内容同形同高，替换时不改变布局。`.sk-block` / `.sk-grid` / `.sk-list` / `.sk-stats` 只在 `@keyframes shimmer` 之后定义，未新增颜色变量；
 - 忙碌态：八个写操作入口统一走 `withBusy(btn, text, fn)`——进入即 `disabled` + `dataset.busy="1"` + `spinner` 文案，退出（含异常）在 `finally` 恢复原 HTML 与 `disabled` 状态，重复点击被 `dataset.busy` 直接短路；
 - 失败态：取数失败不再只写一句「加载失败」，统一走 `failBlock(target, e, key, retry)`——渲染 `.fail-box`（标题「这页数据暂时没取到」+ `alert` 图标 + 真实原因 + 「重试」按钮），并把该视图的 `renderedAt[key]` 清零，使「连点抑制」立即失效；`retryLoad(key)` 从 `retryHooks` 取出对应渲染函数原地重跑。同一取数里的多块容器（`#taskStats`/`#agendaList`、`#conflictKpi`/`#conflictSummary`、`#mobileKpi`）在失败时一并收掉，避免页面留着半截骨架；`withBusy` 的 `finally` 里**不得 return**，否则会把异常吞掉让调用方以为成功；

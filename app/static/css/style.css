@@ -1710,9 +1710,10 @@ body.sheet-open { overflow: hidden; }
 .section-title { letter-spacing: -.025em; }
 .section-title .sub { font-weight: 400; }
 
-/* 13.6 按钮/ chip 的键盘焦点沿用品牌色，保证一致性 */
+/* 13.6 按钮/ chip / 可点击卡片的键盘焦点沿用品牌色，保证一致性 */
 .btn:focus-visible, .chip:focus-visible, .seg-btn:focus-visible,
-.nav-item:focus-visible, .icon-btn:focus-visible {
+.nav-item:focus-visible, .icon-btn:focus-visible,
+[role="button"][tabindex="0"]:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
