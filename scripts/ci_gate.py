@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -24,14 +25,51 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
 
+
+def find_node() -> str | None:
+    """找一个能用的 node 可执行文件。
+
+    为什么不在 STAGES 里直接写 `"node"`：PATH 里没有 node 时，子进程会抛
+    FileNotFoundError，阶段被判成 SKIP——门禁于是「跳过了一个它本来能查的东西」，
+    而这正是语法缺陷最容易被漏掉的地方。之前这台机器 PATH 里有 node，阶段是
+    PASS；换了一次运行环境后同一份代码变成 SKIP，退出码一样是 0，看不出区别。
+
+    顺序：①PATH 里的 node ②常见安装目录 ③DSH 运行时自带的 node。
+    一个都找不到才退回 SKIP，并在摘要里明确说清是环境缺失。
+    """
+    import shutil
+
+    hit = shutil.which("node")
+    if hit:
+        return hit
+    candidates = [
+        Path(r"C:\Program Files\nodejs\node.exe"),
+        Path(r"C:\Program Files (x86)\nodejs\node.exe"),
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "nodejs" / "node.exe",
+        Path(os.environ.get("APPDATA", "")) / "npm" / "node.exe",
+        # DSH 运行时把 node 放在这里；本机没有独立安装时它就是唯一的 node。
+        Path(os.environ.get("USERPROFILE", "")) / ".dsh" / "dsh-runtimes"
+        / "dsh-primary-runtime" / "dependencies" / "node" / "bin" / "node.exe",
+    ]
+    for path in candidates:
+        try:
+            if path.is_file():
+                return str(path)
+        except OSError:  # 路径里有非法字符时只跳过该候选
+            continue
+    return None
+
+
+NODE = find_node()
+
 STAGES: list[tuple[str, list[str], str]] = [
     ("环境体检", [PY, "scripts/codearts_tools.py", "doctor", "--strict"], "用错解释器时立即给出可用前缀"),
     ("语法编译", [PY, "-m", "compileall", "-q", "app", "scripts", "tests"], "Python 全量编译"),
-    ("服务层自检", [PY, "tests/test_smoke.py"], "339 项端到端断言"),
+    ("服务层自检", [PY, "tests/test_smoke.py"], "343 项端到端断言"),
     ("开发集评测", [PY, "scripts/evaluate.py"], "五项指标不得退化"),
     ("留出集评测", [PY, "scripts/evaluate.py", "--set", "holdout"], "泛化能力不得退化"),
     ("真实集审计", [PY, "scripts/real_audit.py"], "42 份真实快照解析质量"),
-    ("前端语法", ["node", "--check", "app/static/js/app.js"], "node 缺失则 SKIP"),
+    ("前端语法", [NODE or "node", "--check", "app/static/js/app.js"], "node 缺失则 SKIP，找到即实检"),
     ("提示词一致性", [PY, "scripts/codearts_tools.py", "split", "--check"], "独立提示词 = 主文档"),
     ("交付件体检", [PY, "scripts/codearts_tools.py", "verify", "--strict"], "口径 / 旧值 / 页数 / 资产 / 禁止 SKIP"),
 ]

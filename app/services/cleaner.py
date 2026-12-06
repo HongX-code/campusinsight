@@ -55,6 +55,13 @@ def clean_text(raw: str) -> str:
             and len(prev) < 12
             and not prev.endswith(("。", "：", ":", "！", "？"))
             and not HEADING_RE.match(prev)
+            # 下一行本身是小标题时绝不能并进来。只判上一行是不够的：
+            # 「二、活动地点 / 南湖校区副田径场 / 三、活动对象」里
+            # 上一行「南湖校区副田径场」只有 8 个字、不以句号结尾、也不是标题，
+            # 于是它被并进下一行，地点字段直接变成
+            # 「南湖校区副田径场三、活动对象」——把下一个章节名当地点的一部分。
+            # 真正的知识：短行后面若是小标题，短行是一个完整的取值，不是被拆断的句子。
+            and not HEADING_RE.match(line)
         ):
             merged[-1] = prev + line
         else:

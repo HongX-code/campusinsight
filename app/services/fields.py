@@ -125,6 +125,12 @@ LOCATION_HEADING = re.compile(
 )
 LOCATION_VENUE = re.compile(r"在\s*([^，,。；;\n]{2,30}?)\s*(?:举行|举办|召开|开展|进行)")
 LOCATION_STOP = ("网上", "线上", "系统", "平台", "邮箱", "网站", "另行通知", "待定", "详见")
+
+# 已落库的正文可能是旧版清洗器粘出来的（「南湖校区副田径场三、活动对象」），
+# 重新采集才会干净。这里再切一道，保证取值本身不带下一个章节标题——
+# 采集修好之后这一条不生效，但历史快照与手动录入的正文仍然需要它。
+_LOCATION_HEAD_TAIL = re.compile(
+    r"[（(]?[一二三四五六七八九十]{1,3}[）)、.．]|[第][一二三四五六七八九十]+[章节条]|\d{1,2}[、.．]")
 PHONE_RE = re.compile(r"(?<!\d)(?:0\d{2,3}[- ]?)?\d{7,8}(?!\d)|(?<!\d)1[3-9]\d{9}(?!\d)")
 # URL 里的 7-8 位数字（`t20250425_1326927.shtml`）会被 PHONE_RE 当成电话，
 # 实测《关于2025年秋冬季…》contact.phone 抽出了 `1326927` 这种垃圾值，
@@ -305,6 +311,12 @@ def extract_location(text: str) -> tuple[str, str]:
             # 小标题式取值会带上行尾编号（"南湖校区大学生活动中心一层大厅。"），
             # 后面的句号被 strips 掉即可；这里再兜底切掉残留的顿号与括号
             value = value.strip("、，,。;；（）()")
+            # 旧清洗器把「取值 + 下一行小标题」粘成一行时，取值后面会跟着
+            # 下一个章节名（「南湖校区副田径场三、活动对象」）。章节编号出现在
+            # 取值中间的位置一定是边界，切掉后面的部分，而不是整条丢弃。
+            head = _LOCATION_HEAD_TAIL.search(value)
+            if head and head.start() > 0:
+                value = value[: head.start()].strip("、，,。;；（）() ")
             if not value or len(value) > 40 or any(k in value for k in LOCATION_STOP):
                 continue
             if not re.search(r"[\u4e00-\u9fa5]", value):

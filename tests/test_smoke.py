@@ -2209,6 +2209,27 @@ def main() -> int:
     check("地点抽取不把线上渠道当地点",
           fields_mod.extract_location("报名地点：网上办事大厅")[0] == "",
           "把线上渠道误当地理地点")
+    # 取值后面粘着下一个章节名（旧清洗器把「短取值行 + 小标题行」并成一行），
+    # 地点只能取到章节名之前。真实案例《第五届研究生师生运动会》：
+    # 原文「二、活动地点 / 南湖校区副田径场 / 三、活动对象」被粘成
+    # 「南湖校区副田径场三、活动对象」，地点字段把下一节标题也吞了进去。
+    check("地点取值切掉粘连在后面的章节标题",
+          fields_mod.extract_location("二、活动地点\n南湖校区副田径场三、活动对象\n研究生")[0]
+          == "南湖校区副田径场",
+          str(fields_mod.extract_location("二、活动地点\n南湖校区副田径场三、活动对象\n研究生")[0]))
+    check("地点取值本身带编号时不被切空",
+          fields_mod.extract_location("地点为1号教学楼302室")[0] == "1号教学楼302室",
+          str(fields_mod.extract_location("地点为1号教学楼302室")[0]))
+    # 正文清洗：短取值行后面紧跟小标题时不能合并（合并后地点会把章节名一起吞掉）
+    from app.services import cleaner as cleaner_mod
+    _merged = cleaner_mod.clean_text("二、活动地点\n南湖校区副田径场\n三、活动对象\n研究生")
+    check("短取值行不会被并进下一行的小标题",
+          "副田径场三" not in _merged and "南湖校区副田径场" in _merged,
+          repr(_merged[:60]))
+    check("跨行拆断的正文仍然合并",
+          cleaner_mod.clean_text("报名截止时间\n2025年11月20日17:00前")
+          == "报名截止时间2025年11月20日17:00前",
+          repr(cleaner_mod.clean_text("报名截止时间\n2025年11月20日17:00前")))
 
     # ---------------- CodeArts 实操留痕：真实内容而非空模板 ----------------
     # 留痕目录位于作品工程之外（与工程同级的「11_CodeArts使用记录/」），
