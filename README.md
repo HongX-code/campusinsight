@@ -69,14 +69,16 @@ gaoxiao-zhixun/
 │   ├── serializers.py      # 请求模型 + 序列化
 │   ├── routers/            # notices / sources / users / ai / dashboard
 │   ├── services/           # 采集、清洗、解析、匹配、推荐、问答
-│   ├── database/           # models / connection / init.sql
+│   ├── database/           # models / connection / init.sql（9 张表，与 ORM 逐列对齐）
 │   ├── templates/index.html  # 单页应用（9 视图骨架 + 线性图标 sprite）
 │   └── static/             # style.css / app.js（Arctic Glass）
 ├── config/sources.json     # 采集源与选择器（换学校只改这里）
 ├── data/                   # 构造样本、真实快照、评测集
 ├── docs/                   # 需求、架构、接口、测试报告、界面规范等（份数以 docs/metrics.json 为准）
 ├── codearts/               # CodeArts 提示词与模板资产
+├── miniprogram/            # 微信小程序端（87 项检查，共用同一套后端接口）
 ├── scripts/                # 采集、导入、评测、截图、门禁、证据链
+├── tools/                  # 结构体检：check_schema / lint_sql / scan_secrets
 ├── tests/test_smoke.py     # 端到端自检（344 项，采集用例离线可跑）
 ├── requirements.txt
 ├── run.py                  # 本地启动器（--check 体检 / --open 打开浏览器）
@@ -106,6 +108,30 @@ python run.py --open     # 启动后自动开浏览器
 浏览器固定打开 `http://127.0.0.1:8000/`。
 
 > 不要访问 `http://0.0.0.0:8000/`。`0.0.0.0` 是「监听所有网卡」的通配地址，不是网址。项目默认只监听 `127.0.0.1`，需要对外暴露时才显式设 `APP_HOST=0.0.0.0`。
+
+### 4.0 在线 Demo（免安装，评委可直接打开）
+
+不装任何依赖，浏览器打开即可交互：
+
+**https://excited-liberty-kings-covering.trycloudflare.com**
+
+若该临时隧道已过期（免费隧道不保证长期有效），按下面三步在本地复现，界面与数据完全一致：
+
+```bash
+pip install -r requirements.txt
+python scripts/import_samples.py     # 建表 + 导入演示数据
+python run.py --open                 # 打开 http://127.0.0.1:8000/
+```
+
+在线地址每次交付前都用真实浏览器复验，而不是只 curl 接口：
+
+```bash
+python scripts/e2e_public.py --url https://excited-liberty-kings-covering.trycloudflare.com
+# 7 项断言：标题含作品名 / 首屏渲染 / 0 console 错误 / 0 失败请求 /
+# 浏览器内 ≥3 个接口成功 / 问答返回命中且带引用 / 390px 视口无横向溢出
+```
+
+> 该作品曾于 2026-11-23 真实部署至华为云 ECS + EIP + VPC，公网 21 项断言通过（见 `docs/华为云ECS部署报告.md`）；其后实例被账号侧冻结（开机返回 `is freezed`），公网暂不可达。账号恢复后按该报告 §9.1—§9.3 三步即可切回 ECS 公网运行。
 
 ### 4.1 页面打不开时先跑体检
 
@@ -188,7 +214,7 @@ python scripts/real_audit.py                # 真实集质量审计
 python scripts/benchmark.py                 # 处理效率实测
 python scripts/capture.py                   # 一键重生成 24 张界面截图
 python scripts/reset_db.py                  # 改解析逻辑后重建演示数据
-python scripts/ci_gate.py                   # 9 阶段构建与质量门禁
+python scripts/ci_gate.py                   # 11 阶段构建与质量门禁
 python scripts/check_a11y.py                # 版式与可访问性静态自检
 python scripts/codearts_tools.py verify     # 交付件口径体检
 ```
@@ -397,12 +423,12 @@ python scripts/sanitize_demo_db.py --check
 
 | 要求 | 当前状态 | 说明 |
 | --- | --- | --- |
-| 使用华为云 CodeArts 代码智能体 | 工具链就绪，待实操留痕 | 提示词体系、逐日排期、独立提示词、留痕模板、单页作战台、环境体检、9 阶段门禁齐备；投喂前先跑 `codearts_tools.py doctor` 与 `index` |
+| 使用华为云 CodeArts 代码智能体 | 工具链就绪，待实操留痕 | 提示词体系、逐日排期、独立提示词、留痕模板、单页作战台、环境体检、11 阶段门禁齐备；投喂前先跑 `codearts_tools.py doctor` 与 `index` |
 | 关联 RDS 快速开通创建 | 已实现 | 改 `DATABASE_URL` 即切换 |
 | 关联 Redis 快速开通创建 | 已实现 | 改 `REDIS_URL` 即启用，未配置自动降级 |
 | 调用 MaaS 大模型 | 已实现 | OpenAI 兼容适配，未配密钥自动降级 |
 | 云端部署与在线演示 | 已部署（当前实例被冻结） | ECS + EIP + VPC + 安全组已由 Terraform 真实开通，公网健康检查、首页、REST 接口与浏览器端到端均验证通过，记录见 `docs/华为云ECS部署报告.md`（已脱敏）。当前实例为 SHUTOFF 且开机返回 `is freezed`，属账号侧限制，需在控制台处理 |
-| 开源至 Gitee / GitHub | 已完成 GitHub 公开 | `https://github.com/HongX-code/campusinsight`，推前已跑脱敏脚本，报告中的真实 IP / 实例 ID / VPC ID 均替换为占位符 |
+| 开源至 Gitee / GitHub | 已完成 GitHub 公开 | `https://github.com/HongX-code/campusinsight`。推前用 `tools/scan_secrets.py` 按 git 跟踪范围扫过凭证 / 公网 IP / 手机号 / 学号，报告中的真实 IP / 实例 ID / VPC ID 均替换为占位符；`.env`、`*.db`、Terraform 状态与私钥全部在 `.gitignore` 内 |
 
 ---
 
