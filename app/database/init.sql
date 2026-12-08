@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS `notice_analysis` (
   `materials`     TEXT COMMENT '报名材料，JSON 数组',
   `apply_method`  TEXT COMMENT '报名方式',
   `evidence`      TEXT COMMENT '字段依据，JSON 对象',
+  `timeline`      TEXT COMMENT '多轨道截止节点，JSON 数组：轨道/身份/事项/日期/依据',
   `confidence`    FLOAT DEFAULT 0 COMMENT '综合置信度 0~1',
   `needs_review`  TINYINT(1) DEFAULT 1 COMMENT '是否需人工复核',
   `engine`        VARCHAR(32) DEFAULT 'rule' COMMENT 'llm / rule',
@@ -96,3 +97,104 @@ CREATE TABLE IF NOT EXISTS `user_tasks` (
   CONSTRAINT `fk_task_user`   FOREIGN KEY (`user_id`)   REFERENCES `users`(`id`)   ON DELETE CASCADE,
   CONSTRAINT `fk_task_notice` FOREIGN KEY (`notice_id`) REFERENCES `notices`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='个人待办';
+
+-- 5. 微信小程序账号绑定
+-- 「本系统用户」仍是唯一身份源，openid 只是登录方式之一，同一人在 Web 与
+-- 小程序之间共享画像与待办。token 是本系统自签发的本地票据，不依赖微信
+-- session_key，避免 2 小时过期导致的掉登录。
+CREATE TABLE IF NOT EXISTS `wechat_bindings` (
+  `id`              INT AUTO_INCREMENT PRIMARY KEY,
+  `openid`          VARCHAR(64) NOT NULL,
+  `unionid`         VARCHAR(64) DEFAULT '',
+  `user_id`         INT NOT NULL,
+  `nickname`        VARCHAR(64) DEFAULT '',
+  `avatar`          VARCHAR(512) DEFAULT '',
+  `token`           VARCHAR(64) NOT NULL,
+  `token_expire_at` DATETIME NOT NULL,
+  `last_login_at`   DATETIME DEFAULT CURRENT_TIMESTAMP,
+  `created_at`      DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_wechat_openid` (`openid`),
+  UNIQUE KEY `uq_wechat_token`  (`token`),
+  KEY `idx_wechat_user` (`user_id`),
+  CONSTRAINT `fk_wechat_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='微信小程序账号绑定';
+
+-- 6. 一次性订阅消息授权
+-- 微信一次性订阅的规则是「一次授权一次下发」，remain_count 随每次成功推送
+-- 递减，减到 0 就不再尝试，避免接口持续报 43101 刷错误日志。
+CREATE TABLE IF NOT EXISTS `push_subscriptions` (
+  `id`           INT AUTO_INCREMENT PRIMARY KEY,
+  `user_id`      INT NOT NULL,
+  `openid`       VARCHAR(64) DEFAULT '',
+  `template_id`  VARCHAR(128) DEFAULT '',
+  `notice_id`    INT DEFAULT 0 COMMENT '0 表示与具体通知无关的通用授权',
+  `remain_count` INT DEFAULT 0 COMMENT '剩余可下发次数',
+  `status`       VARCHAR(16) DEFAULT 'granted' COMMENT 'granted/revoked/failed',
+  `last_error`   VARCHAR(200) DEFAULT '',
+  `last_sent_at` DATETIME NULL,
+  `created_at`   DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_push_user_tpl_notice` (`user_id`, `template_id`, `notice_id`),
+  KEY `idx_push_user` (`user_id`),
+  KEY `idx_push_openid` (`openid`),
+  CONSTRAINT `fk_push_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='订阅消息授权记录';
+
+-- 7. 跨来源字段冲突
+-- 同一件事被多个学院/多个页面发布时关键字段不一致——这是单来源抽取器永远
+-- 发现不了的失效点：每篇单独看都对，放在一起才暴露矛盾。只提示不自动裁决。
+CREATE TABLE IF NOT EXISTS `notice_conflicts` (
+  `id`          INT AUTO_INCREMENT PRIMARY KEY,
+  `notice_a_id` INT NOT NULL,
+  `notice_b_id` INT NOT NULL,
+  `field`       VARCHAR(32) DEFAULT '' COMMENT 'deadline/location/contact/...',
+  `value_a`     VARCHAR(200) DEFAULT '',
+  `value_b`     VARCHAR(200) DEFAULT '',
+  `severity`    VARCHAR(16) DEFAULT 'warn' COMMENT 'blocker/warn/info',
+  `reason`      VARCHAR(300) DEFAULT '',
+  `resolved`    TINYINT(1) DEFAULT 0,
+  `resolution`  VARCHAR(32) DEFAULT '' COMMENT 'use_a/use_b/both_wrong/ignored',
+  `created_at`  DATETIME DEFAULT CURRENT_TIMESTAMP,
+  KEY `idx_conflict_a` (`notice_a_id`),
+  KEY `idx_conflict_b` (`notice_b_id`),
+  CONSTRAINT `fk_conflict_a` FOREIGN KEY (`notice_a_id`) REFERENCES `notices`(`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_conflict_b` FOREIGN KEY (`notice_b_id`) REFERENCES `notices`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='跨来源字段冲突';
+
+-- 8. 浏览足迹
+-- 「加入待办」是强意愿但一个学期加不了几条，只看不办才是最多的行为。
+-- 同一用户同一条通知不重复插行，只累加次数与停留时长，表不会因反复点击膨胀，
+-- 统计时也天然带上「回看次数」这个深度信号。
+CREATE TABLE IF NOT EXISTS `user_views` (
+  `id`             INT AUTO_INCREMENT PRIMARY KEY,
+  `user_id`        INT NOT NULL,
+  `notice_id`      INT NOT NULL,
+  `view_count`     INT DEFAULT 1 COMMENT '累计点开次数',
+  `dwell_seconds`  INT DEFAULT 0 COMMENT '累计停留秒数',
+  `source`         VARCHAR(16) DEFAULT 'web' COMMENT 'web/mp/notices',
+  `first_view_at`  DATETIME DEFAULT CURRENT_TIMESTAMP,
+  `last_view_at`   DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_user_view_notice` (`user_id`, `notice_id`),
+  KEY `idx_view_user` (`user_id`),
+  KEY `idx_view_notice` (`notice_id`),
+  CONSTRAINT `fk_view_user`   FOREIGN KEY (`user_id`)   REFERENCES `users`(`id`)   ON DELETE CASCADE,
+  CONSTRAINT `fk_view_notice` FOREIGN KEY (`notice_id`) REFERENCES `notices`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='浏览足迹';
+
+-- 9. 办理清单拆解
+-- materials 只是名词清单（「成绩单」），学生仍不知道先做什么、去哪做。
+-- checklist 把名词变成带顺序的动词短语，并区分可线上完成与需线下跑。
+CREATE TABLE IF NOT EXISTS `notice_checklists` (
+  `id`         INT AUTO_INCREMENT PRIMARY KEY,
+  `notice_id`  INT NOT NULL,
+  `seq`        INT DEFAULT 0 COMMENT '执行顺序，从 1 开始',
+  `title`      VARCHAR(120) DEFAULT '',
+  `detail`     VARCHAR(300) DEFAULT '',
+  `offline`    TINYINT(1) DEFAULT 0 COMMENT '是否必须线下办理',
+  `depends_on` INT DEFAULT 0 COMMENT '前置步骤 seq，0 表示无依赖',
+  `evidence`   VARCHAR(300) DEFAULT '' COMMENT '对应的原文片段',
+  `source`     VARCHAR(16) DEFAULT 'rule' COMMENT 'rule/llm',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  KEY `idx_checklist_notice` (`notice_id`),
+  CONSTRAINT `fk_checklist_notice` FOREIGN KEY (`notice_id`) REFERENCES `notices`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='办理清单拆解';
+

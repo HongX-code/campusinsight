@@ -42,6 +42,12 @@ CONSOLE = ROOT / "codearts" / "CodeArts实操作战台.html"
 SAMPLE = TEMPLATE_DIR / "填写示例.md"
 FENCE = "```"
 
+# 答辩 PPT 页数：封面 + 21 个汇报点 + 封底 = 23。
+# 赛题原文没有规定答辩 PPT 页数（初赛建议 10—15 页，总决赛模板无此限制），
+# 所以这个数字跟的是 build_ppt.py 的实际产物，而不是某个外部上限。
+# 改 PPT 结构时只改这里，标签、断言与提示都用它派生，避免三处硬编码走散。
+PPT_PAGES = 23
+
 FILE_MAP = {
     "P0": "P00_system.md",
     "P1": "P01_requirements.md",
@@ -800,19 +806,20 @@ def cmd_verify(strict: bool = False) -> int:
         docx_paths = rank("*作品信息收集表*.docx", ("模板1",), ("初赛阶段",))
 
         for label, paths, reader in (
-            ("PPTX 22 页", pptx_paths, lambda p: len(Presentation(str(p)).slides)),
-            ("PDF 22 页", pdf_paths, lambda p: len(PdfReader(str(p)).pages)),
+            (f"PPTX {PPT_PAGES} 页", pptx_paths,
+             lambda p: len(Presentation(str(p)).slides)),
+            (f"PDF {PPT_PAGES} 页", pdf_paths,
+             lambda p: len(PdfReader(str(p)).pages)),
         ):
             if not paths:
                 r.add("SKIP", label, "未找到文件")
                 continue
-            # 2026-11 新增「关键创新（四）多轨道截止时间轴」与「关键创新（五）表格不是段落」两页，20 → 22
-            path, value = choose_ok(paths, reader, 22)
+            path, value = choose_ok(paths, reader, PPT_PAGES)
             if path is None:
                 r.add("SKIP", label, "候选文件均无法打开")
                 continue
-            r.add("PASS" if value == 22 else "FAIL", label,
-                  f"{value}（期望 22）· {path.name}（候选 {len(paths)} 份）")
+            r.add("PASS" if value == PPT_PAGES else "FAIL", label,
+                  f"{value}（期望 {PPT_PAGES}）· {path.name}（候选 {len(paths)} 份）")
 
         # DOCX 要同时满足 16 行表格与 P0—P10 口径；多版本共存时取第一份合规的
         docx_first: tuple[Path, int, str] | None = None

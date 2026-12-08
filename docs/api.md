@@ -345,7 +345,7 @@ C1—C11 校验结果，全程不写入数据库。
 | DELETE | `/api/users/{id}` | 删除 |
 | GET | `/api/users/{id}/matches` | 个性化匹配，参数 `only_open=true` 只返回未截止 |
 | GET | `/api/users/{id}/recommendations` | 通知推荐位，参数 `limit`（默认 6，1–20）、`include_expired`（默认 false） |
-| GET | `/api/recommendation-model` | 推荐算法说明：七因子权重、六路融合权重、五段式流程、阈值、分类上限、探索加成、画像五档、浏览信号口径 |
+| GET | `/api/recommendation-model` | 推荐算法说明：七因子权重、六路融合权重、六段式流程、阈值、分类上限、探索加成、画像五档、浏览信号口径 |
 | POST | `/api/users/{id}/views/{notice_id}` | 上报一次浏览，body `{"dwell_seconds": 42, "source": "web"}`，同一通知累加次数与停留时长 |
 | GET | `/api/users/{id}/views` | 浏览画像摘要：看过几条、回看次数、常看类目、阅读深度，不含具体看过哪条 |
 | GET | `/api/users/{id}/agenda` | 时间管理，参数 `days` 默认 30 |
@@ -383,7 +383,7 @@ C1—C11 校验结果，全程不写入数据库。
 三级结论：`match`（符合）、`maybe`（可能符合，存在未明确的资格项或兴趣不相关）、`no`（暂不符合，有硬性冲突）。
 硬冲突时分数会被一并压到阈值以下，不会出现"高分但不符合"的矛盾展示。`reasons` 每条都指向具体判断依据，前端不可省略。
 
-推荐位是**五段式 + 两级个性化**编排（召回 → 画像 → 六路融合 → 探索 → MMR 重排 → AI 精排）。
+推荐位是**六段式 + 两级个性化**编排（召回 → 画像 → 六路融合 → 探索 → MMR 重排 → AI 精排）。
 `signals` 把六路信号逐项拆开，`fusion` 是加权结果、`explore` 是探索加成、`value` 是重排前得分；
 `rank_index` 是**卡片上显示的推荐指数**：融合分除以满配参照值 `FUSION_REFERENCE=0.75`
 再映射到 5~98，并以上一条为上限压平，因此列表自上而下一定单调不升；

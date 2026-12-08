@@ -199,7 +199,7 @@ python scripts/codearts_tools.py bootstrap --check
 5. 无真实凭证时，RDS / DCS Redis / MaaS / ECS 一律写「代码就绪，待开通验证」。
 6. 不改 docs/ui_design.md 的设计变量与 Arctic Glass 语义；不加满屏蓝色、发光粒子、霓虹。
 7. 申报材料：作品简介 <= 500 字，作品介绍两项 <= 500 / <= 1000 字；
-   PPT 固定 20 页，作品信息收集表固定 16 行表格；改文案后复核字数与页数。
+   PPT 固定 23 页，作品信息收集表固定 16 行表格；改文案后复核字数与页数。
 8. 所有「待验证 / 待补齐」状态保持如实，不得提前改成「已完成」。
 9. 不把 codearts/ 下的模板、示例、作战台、A 系列提示词与 11_CodeArts使用记录/ 的
    空骨架写成「CodeArts 已实操」；不硬编码 Windows 绝对路径；不破坏 bootstrap 幂等。
@@ -846,9 +846,9 @@ docs/质量证据总览.html 里有一份明确列出的边界清单。
 | 13 | `python scripts/ci_gate.py` | 退出码 0，9 阶段全通过 | 构建质量门禁；失败即停 |
 | 14 | `python run.py --check` | 退出码 0，打印正确访问地址 | 端口被占用 / 依赖缺失 / 通配地址告警 |
 | 15 | 启动后逐路径 HTTP GET | 8 个端点全 200 | 服务未起或某接口 5xx |
-| 16 | `python ../../申报材料/build_ppt.py` | 退出码 0，20 页 | 模板或依赖问题；先查 Office 占用 |
+| 16 | `python ../../申报材料/build_ppt.py` | 退出码 0，23 页 | 模板或依赖问题；先查 Office 占用 |
 | 17 | `python ../../申报材料/fill_form.py` | 退出码 0，16 行表格、三项字数在限 | 文案超限；最小压缩而非改限制 |
-| 18 | `python ../../申报材料/export_pdf.py` | 退出码 0，20 页 | PowerPoint / pywin32 环境问题 |
+| 18 | `python ../../申报材料/export_pdf.py` | 退出码 0，23 页 | PowerPoint / pywin32 环境问题 |
 
 **证据编号对照**（`docs/metrics.json` → `evidence[]`）：
 

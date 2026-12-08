@@ -132,7 +132,7 @@ level(match/maybe/no) + score + factors[](逐项 raw/weight/contribution/state/n
 | 通知没有发布时间 | 新鲜度 0.5 中性 | 缺失不等于陈旧，扣分等于惩罚数据不全的源 |
 | 资格够但兴趣完全不相关 | 结论降为「可能符合」 | 只关心竞赛的同学不该看到满屏"志愿服务 符合" |
 
-推荐位在匹配之上做**五段式**编排（`services/recommender.py`），把规则匹配、语义向量、行为数据与
+推荐位在匹配之上做**六段式**编排（`services/recommender.py`），把规则匹配、语义向量、行为数据与
 探索机制融合成最终排序，再由画像自适应与 AI 精排做两级个性化：
 
 ```
@@ -210,7 +210,7 @@ embedding 服务。
 接口侧把分解过程全部暴露出来，便于核对：`GET /api/users/{id}/recommendations` 每项带
 `signals{content,semantic,cosine,behavior,browse,peer,popular}` 与 `fusion/explore/value`，
 `meta` 带 `signals{engaged,browse,co_engaged,popular,semantic_centroid_terms,explored}`、`fusion_weights`
-与 `algorithm="fusion-v2"`；`GET /api/recommendation-model` 返回七因子、六路融合、五段流程三组说明，
+与 `algorithm="fusion-v2"`；`GET /api/recommendation-model` 返回七因子、六路融合、六段流程三组说明，
 另附 `browse`（45 天半衰期、四档停留深度）与 `persona`（五档阶段）供界面说明算法。
 浏览上报走 `POST /api/users/{id}/views/{notice_id}`（带 `dwell_seconds` 与 `source`），
 `GET /api/users/{id}/views` 只返回数量与深度结论，不返回具体看过哪条。
@@ -545,7 +545,7 @@ CMS 常把数字、单位、日期分别包进 `<span>`，`get_text("\n")` 之�
 点击任一「原文依据」由 `jumpToEvidence()` 在通知原文中黄色高亮（`.content-box mark`）并滚动定位，
 从而在界面上形成「AI 结论 → 结构化信息 → 原文证据」的完整闭环。设计变量、组件规范与截图检查要点见 `docs/ui_design.md`。
 
-工程规模与验证口径：源码约 **24500 行**（Python 19300 + 前端 5195，其中 HTML 648 / JS 2722 / CSS 1825）、**53 个路由端点**
+工程规模与验证口径：源码约 **24700 行**（Python 19500 + 前端 5195，其中 HTML 648 / JS 2722 / CSS 1825）、**53 个路由端点**
 （含页面 `/` 与 `/api/health`，其中 JSON API 28 个）、**14 类结构化字段**（总控文档 8.2）、
 文体 3 类、`deadline_kind` 7 类；端到端自检 **344 项全通过**（`tests/test_smoke.py`，
 本轮新增 [13] 组「结构化字段契约、规则校验与人工审核闭环」）；界面截图 **24 张**、Markdown 文档 **22 份**（`docs/` 下 21 份 + 根目录 README；新增 `docs/codearts_prompts_advanced.md`）。

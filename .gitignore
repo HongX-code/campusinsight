@@ -27,6 +27,9 @@ data/*.sqlite3
 *.db-journal
 *.sqlite
 *.sqlite3
+# 根目录直接跑 run.py 时会落一个 gaoxiao_zhixun.db（SQLAlchemy 默认路径），
+# 上面那条 data/*.db 管不到它。库里有真实采集的通知原文，不能进仓库。
+*.db
 
 # ===== Python =====
 __pycache__/

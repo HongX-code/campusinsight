@@ -66,6 +66,10 @@ STAGES: list[tuple[str, list[str], str]] = [
     ("环境体检", [PY, "scripts/codearts_tools.py", "doctor", "--strict"], "用错解释器时立即给出可用前缀"),
     ("语法编译", [PY, "-m", "compileall", "-q", "app", "scripts", "tests"], "Python 全量编译"),
     ("服务层自检", [PY, "tests/test_smoke.py"], "344 项端到端断言"),
+    # 两道结构检查放在评测之前：建表脚本与 ORM 走散、SQL 结构笔误，
+    # 都会让「云端按文档复现」直接失败，而这类错误跑评测是发现不了的。
+    ("SQL 与 ORM", [PY, "tools/check_schema.py"], "init.sql 的表/列/类型 = ORM"),
+    ("SQL 结构", [PY, "tools/lint_sql.py"], "括号/主键/外键指向/列重复"),
     ("开发集评测", [PY, "scripts/evaluate.py"], "五项指标不得退化"),
     ("留出集评测", [PY, "scripts/evaluate.py", "--set", "holdout"], "泛化能力不得退化"),
     ("真实集审计", [PY, "scripts/real_audit.py"], "42 份真实快照解析质量"),
@@ -109,6 +113,15 @@ def run(start: int, dry_run: bool) -> int:
         print(f"  [{i}/{len(STAGES)}] {name:<12} FAIL  {elapsed:5.1f}s  退出码 {proc.returncode}")
         tail = (proc.stdout or "") + "\n" + (proc.stderr or "")
         lines = [ln for ln in tail.splitlines() if ln.strip()]
+        # 先单独列出失败行，再补尾部上下文。
+        # 原来只打末 40 行：交付件体检有 47 项，[FAIL] 排在报告前部，
+        # 正好被截掉，只剩一片 PASS —— 门禁报红却看不到原因，等于没法修。
+        bad = [ln for ln in lines if ("[FAIL]" in ln or "[SKIP]" in ln)]
+        if bad:
+            print("      ↓ 失败/跳过项")
+            for ln in bad:
+                print("      |", ln.strip())
+            print("      ↓ 末尾上下文")
         for ln in lines[-40:]:
             print("      |", ln)
         summary.append((name, "FAIL", elapsed, proc.returncode))
