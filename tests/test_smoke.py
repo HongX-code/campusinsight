@@ -686,8 +686,16 @@ def main() -> int:
               len(plain_dl) == 1 and "2026-12-20" in (plain_dl[0].get("title") or ""),
               str([s.get("title") for s in plain_dl])[:200])
 
+        # 夹具日期一律相对「今天」生成。写死 2026-12-20 时，跑到 12-20 之后
+        # 这批 match_one 会全部因为「已截止」翻成 no，二十多条断言一起变红。
+        # 相对日期让它们测的始终是专业/学历判定本身，而不是日历。
+        import datetime as _fdt  # noqa: E402
+
+        def _fd(offset: int) -> str:
+            return (_fdt.date.today() + _fdt.timedelta(days=offset)).isoformat()
+
         user2 = {"grade": "大二", "major": "信息管理与信息系统", "interests": ["竞赛"]}
-        base_a = {"deadline": "2026-12-20", "target": ["本科生"], "conditions": [],
+        base_a = {"deadline": _fd(20), "target": ["本科生"], "conditions": [],
                   "materials": [], "evidence": {}, "category": "学科竞赛", "confidence": 0.8}
         mk = lambda extra: match_one(user2, {"id": 1, "category": "学科竞赛"}, {**base_a, **extra})
         check("专业硬条件冲突判暂不符合",
@@ -755,26 +763,29 @@ def main() -> int:
               abs(fresh_factor["raw"] - 0.5) < 1e-9,
               f"raw={fresh_factor['raw']} note={fresh_factor['note']}")
 
+        # 截止日期一律相对「今天」生成，理由同上：这里原先是写死的 2026-12-14~12-20，
+        # 写到 12-06 跑仍全绿，但紧迫度是按剩余天数分档的，14 号那条在 12-08
+        # 跨进了上一档，fit 从 0.8301 升到 0.8493，而它并不是首条 —— 断言自己把自己跑红了。
         _reco_rows = [
             {"id": 11, "title": "数学建模竞赛校内选拔", "category": "学科竞赛",
-             "analysis": {**base_a, "deadline": "2026-12-20"}},
+             "analysis": {**base_a, "deadline": _fd(12)}},
             {"id": 12, "title": "蓝桥杯校内选拔", "category": "学科竞赛",
-             "analysis": {**base_a, "deadline": "2026-12-18"}},
+             "analysis": {**base_a, "deadline": _fd(10)}},
             {"id": 13, "title": "ACM 校内选拔", "category": "学科竞赛",
-             "analysis": {**base_a, "deadline": "2026-12-16"}},
+             "analysis": {**base_a, "deadline": _fd(8)}},
             {"id": 14, "title": "华为 ICT 大赛", "category": "学科竞赛",
-             "analysis": {**base_a, "deadline": "2026-12-14"}},
+             "analysis": {**base_a, "deadline": _fd(6)}},
             {"id": 15, "title": "学术讲座：数字孪生", "category": "学术讲座",
-             "analysis": {**base_a, "category": "学术讲座", "deadline": "2026-12-12"}},
+             "analysis": {**base_a, "category": "学术讲座", "deadline": _fd(4)}},
             {"id": 16, "title": "已截止的竞赛", "category": "学科竞赛",
-             "analysis": {**base_a, "deadline": "2020-01-01"}},
+             "analysis": {**base_a, "deadline": _fd(-500)}},
             {"id": 17, "title": "一条新闻稿", "category": "校园活动",
              "analysis": {**base_a, "genre": "news", "actionable": False,
                           "category": "校园活动"}},
             # 同一份通知的两个来源副本：教务处与学院各发一次，标题只差外壳。
             # 推荐位只有 6 格，必须只占一格。
             {"id": 18, "title": "关于数学建模竞赛校内选拔的通知", "category": "学科竞赛",
-             "analysis": {**base_a, "deadline": "2026-12-20"}},
+             "analysis": {**base_a, "deadline": _fd(12)}},
         ]
         reco = recommend(user2, _reco_rows, limit=6)
         ids = [x["notice_id"] for x in reco["items"]]
@@ -819,11 +830,25 @@ def main() -> int:
         check("推荐指数按满配参照值放大，不把融合分当满分",
               abs(_top["rank_index"] - _expect) <= 1 and _top["rank_index"] >= 55,
               f"rank_index={_top['rank_index']} expect={_expect} value={_top['value']}")
-        # MMR 重排会为了覆盖面故意把同分类的次优项往后挪，
-        # 所以只能要求"首位是拟合度最高的一条"，不能要求整体严格降序。
-        check("重排后首位仍是拟合度最高的一条",
-              abs(reco["items"][0]["fit"] - max(x["fit"] for x in reco["items"])) < 1e-9,
-              str([x["fit"] for x in reco["items"]]))
+        # MMR 重排：第一步所有候选罚分为 0，所以首位必须是「融合分最优」的那一条。
+        # 但**不能**要求首位是 fit 最高的一条 —— 这是算法没有承诺过的事：
+        # 排序键是 fusion（内容 0.5 + 语义/行为/浏览/协同/热度），内容只占一半，
+        # 一条 fit 0.8493 的竞赛完全可能因为语义分低而排在 fit 0.8301 的后面。
+        # 原先的断言写成「首位 fit == max(fit)」，靠的是夹具里四条竞赛恰好同档
+        # 才能成立，属于测试撞上了巧合，不是算法保证。
+        _first = reco["items"][0]
+        _max_val = max(x["value"] for x in reco["items"])
+        check("重排后首位是融合分最优的一条",
+              abs(_first["value"] - _max_val) < 1e-9,
+              f"first={_first['notice_id']} value={_first['value']} max={_max_val}")
+        # 首位不是 fit 最高时，必须能在融合分上解释得通：它赢在内容以外的信号，
+        # 而不是列表算错了。这条把「为什么排第一」钉在可核对的数字上。
+        _best_fit = max(reco["items"], key=lambda x: x["fit"])
+        check("首位若内容拟合度不是最高，必须在融合分上确实更优",
+              abs(_first["fit"] - _best_fit["fit"]) < 1e-9
+              or _first["fusion"] >= _best_fit["fusion"] - 1e-9,
+              f"first_fit={_first['fit']} first_fusion={_first['fusion']} "
+              f"best_fit={_best_fit['fit']} best_fusion={_best_fit['fusion']}")
         check("多样性系数在 0~1 之间",
               0 < DIVERSITY_LAMBDA < 1, str(DIVERSITY_LAMBDA))
         check("模型说明返回七因子与三段式流程",

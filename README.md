@@ -77,7 +77,7 @@ gaoxiao-zhixun/
 ├── docs/                   # 需求、架构、接口、测试报告、界面规范等（份数以 docs/metrics.json 为准）
 ├── codearts/               # CodeArts 提示词与模板资产
 ├── scripts/                # 采集、导入、评测、截图、门禁、证据链
-├── tests/test_smoke.py     # 端到端自检（343 项，采集用例离线可跑）
+├── tests/test_smoke.py     # 端到端自检（344 项，采集用例离线可跑）
 ├── requirements.txt
 ├── run.py                  # 本地启动器（--check 体检 / --open 打开浏览器）
 └── start_server.sh / .bat  # 一键启动
@@ -181,7 +181,7 @@ curl -s http://<ECS_IP>/api/ai/status  # cache.kind 应为 DCS
 
 ```bash
 python scripts/crawl.py --all --limit 6 --save data/real_notices.json   # 抓真实通知（需联网）
-python tests/test_smoke.py                  # 343 项端到端自检（无需联网）
+python tests/test_smoke.py                  # 344 项端到端自检（无需联网）
 python scripts/evaluate.py                  # 开发集评测（24 份）
 python scripts/evaluate.py --set holdout    # 留出集评测（8 份）
 python scripts/real_audit.py                # 真实集质量审计
