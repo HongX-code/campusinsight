@@ -442,6 +442,23 @@ python scripts/sanitize_demo_db.py --check
 6. 华为云 RDS / Redis / MaaS 的真实连通性与跨设备访问仍待资源到位后回归；
 7. 处理效率仅在本地开发机、规则引擎、进程内 TestClient 下实测，人工阅读耗时、云端 RDS、公网 API、并发与大模型链路耗时均未测。
 
-## 九、开源协议
+## 九、开源与凭证
+
+仓库已公开：<https://github.com/HongX-code/campusinsight>（MIT）。
+
+![GitHub 仓库页](docs/opensource-github.png)
+
+上图取自仓库公开页；仓库的公开状态也可由 GitHub REST API 单点核对（`private: false`）：
+
+![GitHub API 返回](docs/opensource-api.png)
+
+**公开前做了什么**（不是「扫了一眼」，而是四道可复跑的检查）：
+
+1. `python tools/scan_secrets.py --all`：按 git 跟踪范围扫凭证 / AK-SK / 私钥 / 公网 IP / 手机号 / 学号，结果「未发现敏感信息」；
+2. 全历史扫描：遍历全部提交与全部唯一 blob，命中的只有 `13800000001/2/3` 这类占位号与注释里的示例 IP，无真实号码进入过历史；
+3. 数据快照脱敏：`scripts/sanitize_data.py` 把真实采集快照里的个人手机号、个人邮箱、联系人姓名、内网 IP 换成占位值，同时刻意保留校名、机构公开信箱与单位总机——抹掉这些就看不懂场景了。真值映射放 `.sanitize_map.json` 且已 gitignore，理由是映射表若写真实号码，脱敏就变成「先把真号抄进代码，再用它去替换真号」；
+4. 不进仓库的东西：`.env`、`*.db`、`data/` 下真实快照的原始副本、Terraform 状态与私钥、以及**含队长真实联系方式的作品登记表 / 答辩 PPT**——三件套作为赛题提交材料单独打包，不随代码公开。
+
+## 十、开源协议
 
 MIT License，见 `LICENSE`。

@@ -1,6 +1,6 @@
 # 高校智讯 · 质量证据报告
 
-> 现场采集时间：**2026-12-08 12:12:12**（Python 3.12）　|　数据来源：`docs/metrics.json`　|　复现：`python scripts/evidence.py --collect`
+> 现场采集时间：**2026-12-08 17:03:24**（Python 3.12）　|　数据来源：`docs/metrics.json`　|　复现：`python scripts/evidence.py --collect`
 
 本报告中的数字全部来自本次现场执行的退出码与标准输出，不引用历史结论；未验证事项在文末单独列出，不计入已验证范围。
 
@@ -37,9 +37,9 @@
 
 | 项目 | 行数 / 数量 |
 | --- | --- |
-| Python（app + scripts + tests） | 19339 行 |
+| Python（app + scripts + tests） | 19620 行 |
 | 前端（HTML 648 / JS 2722 / CSS 1825） | 5195 行 |
-| 合计 | 24534 行 |
+| 合计 | 24815 行 |
 | 路由端点 | 53 个 |
 | Markdown 文档 | docs 下 21 份 + 根目录 README |
 | 界面截图 / 视图 | 24 张 / 9 个 |

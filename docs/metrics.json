@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-08 12:12:12",
+  "generated_at": "2026-12-08 17:03:24",
   "python": "3.12",
   "source": "现场执行，见 evidence 数组的 command / exit_code",
   "scale": {
-    "python_lines": 19339,
+    "python_lines": 19620,
     "frontend_lines": 5195,
-    "total_lines": 24534,
-    "scripts_lines": 5689,
+    "total_lines": 24815,
+    "scripts_lines": 5970,
     "html_lines": 648,
     "js_lines": 2722,
     "css_lines": 1825,
