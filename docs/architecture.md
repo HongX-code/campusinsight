@@ -545,7 +545,7 @@ CMS 常把数字、单位、日期分别包进 `<span>`，`get_text("\n")` 之�
 点击任一「原文依据」由 `jumpToEvidence()` 在通知原文中黄色高亮（`.content-box mark`）并滚动定位，
 从而在界面上形成「AI 结论 → 结构化信息 → 原文证据」的完整闭环。设计变量、组件规范与截图检查要点见 `docs/ui_design.md`。
 
-工程规模与验证口径：源码约 **24700 行**（Python 19500 + 前端 5195，其中 HTML 648 / JS 2722 / CSS 1825）、**53 个路由端点**
+工程规模与验证口径：源码约 **24800 行**（Python 19600 + 前端 5195，其中 HTML 648 / JS 2722 / CSS 1825）、**53 个路由端点**
 （含页面 `/` 与 `/api/health`，其中 JSON API 28 个）、**14 类结构化字段**（总控文档 8.2）、
 文体 3 类、`deadline_kind` 7 类；端到端自检 **344 项全通过**（`tests/test_smoke.py`，
 本轮新增 [13] 组「结构化字段契约、规则校验与人工审核闭环」）；界面截图 **24 张**、Markdown 文档 **22 份**（`docs/` 下 21 份 + 根目录 README；新增 `docs/codearts_prompts_advanced.md`）。

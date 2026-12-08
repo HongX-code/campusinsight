@@ -195,7 +195,7 @@ scripts/ci_gate.py
 - 目录：app/routers（5 个路由模块，全站 53 个端点）、app/services（解析/采集/匹配/问答/校验）、
   app/database（模型与连接）、app/static、app/templates、scripts（评测/实测/截图/回灌）、
   tests（test_smoke.py）、data（标注集与真实快照）、docs（16 份 Markdown）、config/sources.json。<!-- 说明性引用 -->
-- 规模：约 24700 行源码（Python 19500 + 前端 5195）；tests/test_smoke.py 当前 344 项断言全通过。
+- 规模：约 24800 行源码（Python 19600 + 前端 5195）；tests/test_smoke.py 当前 344 项断言全通过。
 - 语料：42 份武汉理工大学公开通知真实快照、7 个栏目；24 份开发集 + 8 份留出集逐字段标注；合计 74 份。
 - 可信 AI 口径固定为「四层保护 + 规则校验（C1—C11）」；结构化字段契约 14 类；
   人工审核三态（通过 / 修正字段 / 驳回重解析）；匹配结论只输出三档，分数是「规则加权匹配度（非录取概率）」。
@@ -491,7 +491,7 @@ app/services/llm_client.py、.env.example、docs/deployment.md。
 以及它们生成的 PPTX / PDF / DOCX 中所写的数字与状态。
 
 必须一致的口径（以代码与 docs/benchmark.md 为准）：
-- 53 个路由端点、344 项自检、约 24700 行源码（Python 19500 + 前端 5195）、9 个视图、24 张截图；
+- 53 个路由端点、344 项自检、约 24800 行源码（Python 19600 + 前端 5195）、9 个视图、24 张截图；
 - 42 份真实快照 / 74 份语料 / 24+8 双集标注 / 23 页 PPT / 16 行表格 DOCX / 16 份 docs Markdown + 根 README（合计 17 份）；
 - 单条解析中位数 1.86 ms、P95 7.21 ms、100 条 0.202 s、495.5 条/秒；
 - 「四层保护 + 规则校验（C1—C11）」、可信 AI、Arctic Glass、非录取概率的匹配度表述；
