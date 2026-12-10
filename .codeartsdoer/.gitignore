@@ -1,0 +1,5 @@
+# CodeArts 客户端索引目录：里面几乎全是本机索引缓存，不进仓库。
+# 只放行 AGENTS.md —— 它是工程的常驻约束，verify --strict 会逐条核对锚点。
+*
+!AGENTS.md
+!.gitignore

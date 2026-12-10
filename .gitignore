@@ -62,6 +62,14 @@ tmp/
 # 脱敏就变成了「先把真号抄进代码，再用它去替换真号」。
 .sanitize_map.json
 
+# ===== IDE 本地索引与文件指纹快照 =====
+# .codeartsdoer/ 是 CodeArts 客户端在本机生成的索引目录，里面的 AGENTS.md 是
+# 工程常驻约束（要进交付包），其余是索引缓存；.merkle-snapshot.json 是 51 个
+# 源文件的哈希清单，属于本机构建指纹，评审不需要看到，一律不进仓库。
+.codeartsdoer/*
+!.codeartsdoer/AGENTS.md
+.merkle-snapshot.json
+
 # ===== 以 _ 开头的本地调试脚本与日志 =====
 # 这些是每次排查现写的探针/补丁脚本，不属于交付物，且经常含真实样例数据。
 # 只锚定仓库根（前面加 /），否则 `_*.py` 会把 app/__init__.py 一起忽略掉。
