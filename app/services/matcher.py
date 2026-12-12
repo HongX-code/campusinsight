@@ -196,10 +196,53 @@ def _check_major(user: dict, conditions: list[str], target: list[str]) -> tuple[
 def _check_conditions(user: dict, conditions: list[str]) -> tuple[str, str]:
     if not conditions:
         return "unknown", "通知未列明硬性资格条件"
-    hard = [c for c in conditions if any(k in c for k in ("成绩", "排名", "挂科", "四级", "六级", "绩点", "GPA", "无违纪"))]
+    # 年级门槛必须在这里判成硬条件，不能只当"流程性要求"放过。
+    # 「项目负责人须为二年级及以上」写在 conditions 里，而 grade_requirement 只捕获
+    # 学历枚举（本科生/研究生），于是大一申请大创时条件因子拿满分、卡片显示"符合"——
+    # 这正是本项目承诺要消灭的"白跑一趟"。判定不了（用户没填年级）时不能默认通过。
+    gate, gate_text = _check_grade_in_conditions(user, conditions)
+    if gate == "conflict":
+        return "conflict", gate_text
+    hard = [c for c in conditions
+            if any(k in c for k in ("成绩", "排名", "挂科", "四级", "六级", "绩点", "GPA", "无违纪"))]
+    if gate == "unknown" and gate_text:
+        return "unknown", gate_text
     if not hard:
+        if gate == "ok" and gate_text:
+            return "ok", gate_text
         return "ok", "条件以流程性要求为主，未发现硬性门槛"
     return "maybe", f"存在需自行核对的硬性条件：{hard[0][:40]}"
+
+
+# 「二年级及以上 / 三年级以上 / 不含当年新生」这类写法是可判定的年级门槛，
+# 与「专业前 10%」不同：前者能拿用户年级直接比，后者只能交给人工。
+_GRADE_NUM = {"一": 1, "二": 2, "三": 3, "四": 4, "1": 1, "2": 2, "3": 3, "4": 4}
+_GRADE_ORDER = {"大一": 1, "大二": 2, "大三": 3, "大四": 4,
+                "研一": 5, "研二": 6, "研三": 7, "博士": 8}
+
+
+def _check_grade_in_conditions(user: dict, conditions: list[str]) -> tuple[str, str]:
+    """把 conditions 里写明的年级门槛判成 ok / conflict / unknown。
+
+    只处理「N 年级及以上/以上/（含 N 年级）」与「不含当年新生」两种可判定写法；
+    其它写法（如"高年级优先"）一律不猜，返回 ok 不拦。
+    """
+    text = " ".join(conditions)
+    grade = (user.get("grade") or "").strip()
+    cur = _GRADE_ORDER.get(grade)
+    need = 0
+    for m in re.finditer(r"([一二三四1234])\s*年级\s*(?:及以上|以上|（含[^）]*）|\(含[^)]*\))", text):
+        need = max(need, _GRADE_NUM.get(m.group(1), 0))
+    fresh_only = "不含当年新生" in text or "不含新生" in text
+    if not need and not fresh_only:
+        return "ok", ""
+    if cur is None:
+        return "unknown", "通知有年级门槛（%s），尚未填写年级，无法核对" % text[:40]
+    if need and cur < need:
+        return "conflict", "通知要求 %d 年级及以上，你当前为 %s" % (need, grade)
+    if fresh_only and cur == 1:
+        return "conflict", "通知不含当年新生，你当前为 %s" % grade
+    return "ok", "年级门槛（%s）已核对通过" % text[:40]
 
 
 def _user_has_interests(user: dict) -> bool:
@@ -363,7 +406,8 @@ def score_factors(user: dict, notice: dict, analysis: dict,
             "note": text,
         })
 
-    conflict = (t_state == "conflict" or m_state == "conflict" or expired)
+    conflict = (t_state == "conflict" or m_state == "conflict"
+                or c_state == "conflict" or expired)
     fit = max(0.0, min(1.0, fit))
     if conflict:
         # 否决项：硬冲突命中时按系数压缩，保证「暂不符合」的卡片分数也低，

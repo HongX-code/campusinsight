@@ -739,6 +739,42 @@ def main() -> int:
               vetoed["conflict"] is True and vetoed["score"] < MATCH_THRESHOLD,
               f"conflict={vetoed['conflict']} score={vetoed['score']}")
 
+        # 12.4a-c 条件里的年级门槛：通知正文常写「项目负责人须为二年级及以上」，
+        # 这类门槛落在 conditions 而不是 grade_requirement（后者只装学历枚举）。
+        # 早先 _check_conditions 只认成绩类关键词，结果大一学生拿到 83 分判「符合」，
+        # 正是作品承诺要消灭的「白跑一趟」。下面五条钉住拦截、放行、待核对与压分。
+        gate_a = {**base_a, "conditions": ["项目负责人须为二年级及以上"]}
+        _cond = lambda res: [f for f in res["factors"] if f["key"] == "condition"][0]
+        user_fresh = {"grade": "大一", "major": "计算机科学与技术", "interests": ["竞赛"]}
+
+        g_fresh = score_factors(user_fresh, {"id": 1, "category": "学科竞赛"}, gate_a)
+        cond_fresh = _cond(g_fresh)
+        check("条件里的年级门槛对低年级判冲突",
+              cond_fresh["state"] == "conflict" and "年级及以上" in cond_fresh["note"],
+              f"state={cond_fresh['state']} note={cond_fresh['note']}")
+        check("条件里的年级门槛参与否决压分",
+              g_fresh["conflict"] is True and g_fresh["score"] < MATCH_THRESHOLD,
+              f"conflict={g_fresh['conflict']} score={g_fresh['score']}")
+
+        g_pass = score_factors(user2, {"id": 1, "category": "学科竞赛"}, gate_a)
+        cond_pass = _cond(g_pass)
+        check("条件里的年级门槛对达标年级判通过",
+              cond_pass["state"] == "ok" and "已核对通过" in cond_pass["note"]
+              and g_pass["conflict"] is False,
+              f"state={cond_pass['state']} note={cond_pass['note']}")
+
+        g_blank = score_factors({"grade": "", "major": "计算机科学与技术", "interests": []},
+                                {"id": 1, "category": "学科竞赛"}, gate_a)
+        cond_blank = _cond(g_blank)
+        check("条件里的年级门槛未填年级时判待核对",
+              cond_blank["state"] == "unknown" and g_blank["conflict"] is False,
+              f"state={cond_blank['state']} note={cond_blank['note']}")
+
+        g_new = score_factors(user_fresh, {"id": 1, "category": "学科竞赛"},
+                              {**base_a, "conditions": ["二年级以上，不含当年新生"]})
+        check("不含新生的门槛单列拦截低年级", _cond(g_new)["state"] == "conflict",
+              f"state={_cond(g_new)['state']}")
+
         # 兴趣完全不相关：资格够也不该直接判"符合"，否则只关注竞赛的同学
         # 会在首屏看到满屏"志愿服务 符合"。
         off = match_one(
