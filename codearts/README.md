@@ -20,7 +20,7 @@
 
 配套工具（不在本目录）：`scripts/codearts_tools.py`
 （`doctor` 环境体检 / `bootstrap` 一键骨架 / `split` / `index` / `verify` / `all`）、
-`scripts/ci_gate.py`（9 阶段门禁）、`../../申报材料/export_pdf.py`（PPTX → PDF 并校验页数）。
+`scripts/ci_gate.py`（11 阶段门禁）、`../../申报材料/export_pdf.py`（PPTX → PDF 并校验页数）。
 完整方案见 `docs/codearts_prompts.md`；命令里的 `python` 是代称，按 `doctor` 输出替换（§1.0）。
 
 ## 单一数据源
@@ -47,7 +47,7 @@ python scripts/codearts_tools.py split --check  # 提交前确认两边一致
    把 §2 的 B0 整段粘进新会话，再复制对应 A 编号的提示词正文并附 A0 执行契约；
    改完按 §5 验收矩阵逐条核对。A 系列不参与 `split`，11 份 P 系列口径不变。
 6. 每条提示词单开一个新会话，先让智能体出方案，确认后再改代码。
-7. 跑该条提示词的验收命令，再跑 `python scripts/ci_gate.py`（9 阶段）；
+7. 跑该条提示词的验收命令，再跑 `python scripts/ci_gate.py`（11 阶段）；
    涉及口径时补跑 `python scripts/evidence.py --collect`。
 8. 在 `11_CodeArts使用记录/` 填写当天的采纳说明、开发日志与每日检查清单，保存会话导出与截图；
    填写颗粒度参照 `templates/填写示例.md`（示例，非证据）。
@@ -59,7 +59,7 @@ python scripts/codearts_tools.py split --check  # 提交前确认两边一致
 | --- | --- |
 | 提示词集、逐日排期、常驻约束、留痕模板与填写示范、单页作战台 | 已就绪 |
 | v2.0 进阶提示词（B0 / A0 / A1—A10）、常驻上下文改为指向现场快照 | 已就绪（仍非实操证据） |
-| 环境体检 doctor、一键骨架 bootstrap（18 个空模板文件）、9 阶段门禁 | 已就绪 |
+| 环境体检 doctor、一键骨架 bootstrap（18 个空模板文件）、11 阶段门禁 | 已就绪 |
 | **auto-deploy 真实排错链路归档**（`11_CodeArts使用记录/08_排错记录.md`、`09_开发日志.md`，含 3 张云上截图） | **已完成（基于真实工程记录，非客户端会话导出）** |
 | CodeArts **客户端**真实会话导出、七类编号过程截图 | 待团队实操 |
 | 采纳说明的真实内容（排错记录 / 开发日志已填真实内容） | 部分完成，采纳说明待补 |

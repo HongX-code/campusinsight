@@ -16,7 +16,7 @@
 
 核对口径：以 `python tests/test_smoke.py`、`scripts/evaluate.py`、`scripts/real_audit.py`、
 `scripts/benchmark.py`、`scripts/capture.py` 的实际输出为准；界面项以 `docs/shot-*.png` 为准。
-当前规模：**53 个路由端点**（其中 `/api/*` 49 个：JSON 接口 47 个 + iCal 订阅 2 个；另 4 个为页面 `/` 与 PWA 入口）、约 **24800 行源码**（Python 19600 + 前端 5195，不含文档）、**344 项端到端自检全通过**、**24 张界面截图**、Markdown 文档 **22 份**（`docs/` 下 21 份 + 根目录 README；新增 `docs/codearts_prompts_advanced.md`）。另有 `codearts/` 下的 1 份资产说明、11 份独立提示词、5 份留痕模板、1 份填写示范与 1 个单页实操作战台，属**方案资产**，不计入交付文档数。
+当前规模：**53 个路由端点**（其中 `/api/*` 49 个：JSON 接口 47 个 + iCal 订阅 2 个；另 4 个为页面 `/` 与 PWA 入口）、约 **25400 行源码**（Python 20100 + 前端 5257，不含文档）、**356 项端到端自检全通过**、**24 张界面截图**、Markdown 文档 **22 份**（`docs/` 下 21 份 + 根目录 README；新增 `docs/codearts_prompts_advanced.md`）。另有 `codearts/` 下的 1 份资产说明、11 份独立提示词、5 份留痕模板、1 份填写示范与 1 个单页实操作战台，属**方案资产**，不计入交付文档数。
 
 ---
 
@@ -40,14 +40,14 @@
 | 十六章 四张核心表 | users / notices / notice_analysis / user_tasks | `database/models.py`、`init.sql` | `docs/database.md` | ✅ |
 | 十七/十八 单体架构 | 不上微服务/K8s/消息队列 | 单 FastAPI 进程 + SQLite/MySQL | `app/main.py` | ✅ |
 | 十九章 技术栈 | FastAPI + 原生 HTML/CSS/JS + MySQL + 统一 AIService 封装 | `app/`，`services/llm_client.py` | `requirements.txt` | ✅ |
-| 二十一/二十二 CodeArts | 需求→生成→构建→调试→修复→部署的双闭环，三层证据可核验，留痕不夸大 | `.codeartsdoer/AGENTS.md` 常驻约束 + `docs/codearts_prompts.md`（P0—P10、**Day 1—Day 7 逐日排期**、短卡片、红线）+ `codearts/prompts`、`codearts/templates` + `scripts/codearts_tools.py`、`scripts/ci_gate.py` | `codearts_tools.py doctor / bootstrap --check / index / verify`、`ci_gate.py --dry-run` | ⏳ 体系、资产、环境体检 / 一键骨架 / 9 阶段门禁已就绪，实操截图与会话导出待团队补齐 |
+| 二十一/二十二 CodeArts | 需求→生成→构建→调试→修复→部署的双闭环，三层证据可核验，留痕不夸大 | `.codeartsdoer/AGENTS.md` 常驻约束 + `docs/codearts_prompts.md`（P0—P10、**Day 1—Day 7 逐日排期**、短卡片、红线）+ `codearts/prompts`、`codearts/templates` + `scripts/codearts_tools.py`、`scripts/ci_gate.py` | `codearts_tools.py doctor / bootstrap --check / index / verify`、`ci_gate.py --dry-run` | ⏳ 体系、资产、环境体检 / 一键骨架 / 11 阶段门禁已就绪，实操截图与会话导出待团队补齐 |
 | 二十三 五个创新点 | 信息理解 / 机会匹配 / 结果可验证 / 截止时间是多节点网格 / 表格保留列边界 | 答辩 PPT 第 6—11 页 | `build_ppt.py` | ✅ |
 | **25.4 处理效率** | 人工阅读耗时 vs 系统解析耗时 | **`scripts/benchmark.py` → `docs/benchmark.md`** | 单条中位数、100 条吞吐、API/DB 响应 | ⚠️ 系统侧已实测；人工侧需真人计时实验，未编造 |
 | 二十五 50—100 份测试集 | 人工标注类别/截止/对象/条件/材料 | 32 份逐字段标注（24 dev + 8 留出）+ 42 份真实快照 = 74 份通知 | `data/evaluation/`、`real_audit.md` | ⚠️ 语料总量达标，逐字段标注为 32 份，口径已如实区分 |
 | 二十六 Test 01—08 | 普通/多日期/专业/年级/无截止/格式混乱/重复/JSON 异常 | `tests/test_smoke.py` + 双集评测 | 自检 + `evaluate.py` | ✅ |
 | 二十七 安全 | Key 不进前端、最少必要个人信息、robots 与访问限速 | `.env.example`、`config/sources.json` 0.8s 限速 | 自检 [8] | ✅ |
 | 三十三 Demo 流程 | 围绕一个真实用户故事，不逐菜单点击 | `docs/video_script.md` 12 个镜头（Arctic Glass 学生端闭环，5 分 30 秒） | — | ⏳ 视频待录制 |
-| 三十四 PPT 10—15 页 | 初赛建议页数 | 当前 23 页（封面 + 21 个汇报点 + 封底，总决赛模板） | `build_ppt.py` | ⚠️ 超出建议页数，按总决赛模板扩展，见备注 |
+| 三十四 PPT 10—15 页 | 初赛建议页数 | 当前 24 页（封面 + 22 个汇报点 + 封底，总决赛模板） | `build_ppt.py` | ⚠️ 超出建议页数，按总决赛模板扩展，见备注 |
 | 三十八 原则四 | 所有量化指标必须真实测试 | `evaluate.py` / `real_audit.py` / `benchmark.py` 均现场计算 | 报告头部标注生成时间 | ✅ |
 
 ---
@@ -119,7 +119,7 @@
 1. **置信度阈值不硬拦截**：规则引擎置信度按字段完整度折算，典型值 0.6—0.8。若把 `< 0.7` 一律转 `pending_review`，几乎全部通知会被标红，人工复核反而失去意义。因此 C8 记为软提示，硬拦截只留给真正的异常（时间倒挂、证据不接地、格式非法）。
 2. **匹配采用加分制而非 40/20/20/10/10 的伪精确百分比**：文档本身要求「不能把人为设定的权重包装成科学测得」，所以实现为可解释的分档加分 + 三级结论（符合 / 可能符合 / 暂不符合）。
 3. **演示原型不设登录与管理员权限**：技术文档 2 第 55 章的权限设计针对多用户生产场景；当前为单机演示库，所有画像均为公开展示用的虚构学生，不收集真实个人信息。审核接口因此未加鉴权，部署到公网时必须补上。
-4. **PPT 23 页而非建议的 10—15 页**：初赛建议页数针对「模板 1 + 初赛」，当前交付使用总决赛模板 2，并把量化验证、采集链路、可信性补强、设计闭环各展开一页。若初赛另有页数限制，可按需合并。
+4. **PPT 24 页而非建议的 10—15 页**：初赛建议页数针对「模板 1 + 初赛」，当前交付使用总决赛模板 2，并把量化验证、采集链路、可信性补强、设计闭环各展开一页。若初赛另有页数限制，可按需合并。
 5. **UI 以学生端为演示主视觉、管理看板仅作辅助证明**：方案明确要求「管理后台不要成为比赛主视觉」，因此新增智能工作台首页为默认视图，数据总览 / 采集中心退到侧栏第二组「信息治理」，仅用于证明解析与采集能力；匹配分采用可解释的规则加权分（5–98），界面明确标注「规则加权匹配度（非录取概率）」并与三档结论分开表述，**不写成伪精确百分比概率**。
 
 ## 5. 仍未闭环（需要团队 / 云资源，AI 无法代做）

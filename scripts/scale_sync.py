@@ -24,12 +24,21 @@ METRICS_JSON = ROOT / "docs" / "metrics.json"
 SCALE_TARGETS = (
     "README.md", "docs/architecture.md", "docs/codearts_prompts.md",
     "docs/design_compliance.md", "docs/requirements.md", "docs/test_report.md",
-    "docs/ui_design.md",
+    "docs/ui_design.md", "docs/deployment.md",
     # 这两份也写死了视图数/截图数，之前不在回灌名单里，于是各漂了一整轮。
     "docs/codearts_prompts_advanced.md", "docs/platform_delivery.md",
-    "scripts/ci_gate.py", "codearts/CodeArts实操作战台.html",
+    "scripts/ci_gate.py", "scripts/codearts_tools.py",
+    "codearts/CodeArts实操作战台.html", "codearts/README.md",
+    "codearts/templates/填写示例.md",
     "申报材料/build_ppt.py", "申报材料/fill_form.py",
 )
+
+# 门禁阶段数是最典型的「加了一行代码，材料里的数字就落后」：ci_gate.py 的 STAGES
+# 从 9 扩到 11 时，门禁全绿、证据全绿，只有文档里的「9 阶段」没人报错。
+# 这里用「数字 + 阶段后缀」的前后文锁定，不去碰「第 1 阶段为环境体检」这类序号。
+GATE_PATTERN = (r"(?<![\d.])(\d{1,2})(?=\s*阶段\s*(?:\*\*)?\s*"
+                r"(?:门禁|全通过|，失败即停|构建与|ci_gate|（含环境体检）|\|))")
+GATE_RATIO_PATTERN = r"(\d{1,2})/(\d{1,2})(?=\s*阶段)"
 
 FRONT_FILES = {
     "html_lines": "app/templates/index.html",
@@ -70,7 +79,34 @@ def collect_scale() -> dict:
         "docs_md": len(list((ROOT / "docs").glob("*.md"))),
         "screenshots": len(list((ROOT / "docs").glob("shot-*.png"))),
         "views": views,
+        "ppt_pages": count_ppt_pages(),
     }
+
+
+def count_ppt_pages() -> int:
+    """已交付 PPTX 的实际页数；没有交付件时退回 0，让相关规则自然不命中而不误报。
+
+    为什么页数也要现场采集：PPT 从 23 页扩到 24 页时，门禁里硬写的 PPT_PAGES
+    先报错（好），但七八处文档里的「23 页」没人管（坏），于是材料与交付件对不上。
+    页数只有从 .pptx 里数才是真的，数 build_ppt.py 的字符串只能数出个近似。
+    """
+    try:
+        from pptx import Presentation
+    except ImportError:
+        return 0
+    # 交付件放在仓库外的兄弟目录：<项目>/作品文件/gaoxiao-zhixun → <项目>/申报材料
+    roots = [ROOT / "申报材料", ROOT.parent / "申报材料", ROOT.parent.parent / "申报材料"]
+    cands: list[Path] = []
+    for base in roots:
+        if base.is_dir():
+            cands.extend(sorted(p for p in base.glob("*答辩PPT*.pptx")
+                                if not p.name.startswith("~$")))
+    for p in cands:
+        try:
+            return len(Presentation(str(p)).slides)
+        except Exception:
+            continue
+    return 0
 
 
 def num_rule(rel: str, name: str, before: str, after: str, value: int, width: int = 2):
@@ -95,10 +131,12 @@ def build_rules(scale: dict, checks: dict) -> list[tuple]:
     # 架构文档与界面规范三处，是最容易漏的手工同步点。
     v = int(scale.get("views") or 0)
     s = int(scale.get("screenshots") or 0)
+    pp = int(scale.get("ppt_pages") or 0)
     R, A, C, D, Q, T = ("README.md", "docs/architecture.md", "docs/codearts_prompts.md",
                         "docs/design_compliance.md", "docs/requirements.md", "docs/test_report.md")
     G, H, P, F = ("scripts/ci_gate.py", "codearts/CodeArts实操作战台.html",
                   "申报材料/build_ppt.py", "申报材料/fill_form.py")
+    C_adv = "docs/codearts_prompts_advanced.md"
     return [
         num_rule(R, "目录树自检项数", "端到端自检（", " 项，采集用例离线可跑）", n),
         num_rule(R, "命令自检项数", "# ", " 项端到端自检（无需联网）", n),
@@ -198,6 +236,23 @@ def build_rules(scale: dict, checks: dict) -> list[tuple]:
         num_rule(A, "视图数（表现层表）", "Design System（`app/static/css/style.css`）：", " 视图、三档响应式", v, width=1),
         num_rule(D, "视图数（界面与交互）", "紫色=AI、", " 视图学生端闭环", v, width=1),
         num_rule(D, "视图数（响应式表）", "| ", " 视图与三档响应式", v, width=1),
+        # PPT 页数：从 23 扩到 24 时，门禁先报错（对），但文档里七八处「23 页」
+        # 没有规则管（错），材料与交付件就对不上了。页数从 .pptx 现场数，
+        # 「封面 + N 个汇报点 + 封底」里的 N 由页数派生，不再人肉同步。
+        (C, "PPT 页数（固定页数说明）",
+         re.compile(r"PPT 固定 \d+ 页（封面 \+ -?\d+ 个汇报点 \+ 封底）"),
+         lambda m, pp=int(scale.get("ppt_pages") or 0):
+             f"PPT 固定 {pp} 页（封面 + {pp - 2} 个汇报点 + 封底）"),
+        num_rule(C, "PPT 页数（交付清单）", "/ ", " 页 PPT /", pp, width=1),
+        num_rule(C, "PPT 页数（逐日排期）", "PPTX 与 PDF 均 ", " 页", pp, width=1),
+        num_rule(C, "PPT 页数（校验命令注释）", "# 校验 ", " 页；", pp, width=1),
+        num_rule(C_adv, "PPT 页数（页数约定）", "PPT 固定 ", " 页，", pp, width=1),
+        num_rule(C_adv, "PPT 页数（构建与导出）", "退出码 0，", " 页", pp, width=1),
+        (D, "PPT 页数（符合度表）",
+         re.compile(r"当前 \d+ 页（封面 \+ -?\d+ 个汇报点 \+ 封底"),
+         lambda m, pp=int(scale.get("ppt_pages") or 0):
+             f"当前 {pp} 页（封面 + {pp - 2} 个汇报点 + 封底"),
+        num_rule(D, "PPT 页数（超页说明）", "**PPT ", " 页而非建议的", pp, width=1),
         num_rule(D, "截图数（界面与交互）", "app/static/js/app.js` | ", " 张界面截图（", s, width=1),
         num_rule(D, "截图数（截图行）", "| ", " 张界面截图一键重生成", s, width=1),
         num_rule(T, "视图数（界面巡检）", "Playwright 实跑 ", " 视图切换", v, width=1),

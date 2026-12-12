@@ -23,9 +23,10 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import re
 
-from app.services.textutil import normalize_text, section_bodies, snippet
+from app.services.textutil import normalize_text, safe_iso_date, section_bodies, snippet
 
 # 章节标题里可能承载「怎么办」的段落
 _MATERIAL_KEYS = ("材料", "清单", "提交", "报送", "报名", "方式", "流程", "程序", "要求", "事项")
@@ -306,10 +307,12 @@ def build(notice: dict) -> dict:
     content = notice.get("content") or ""
 
     if not analysis:
-        return {"steps": [], "stats": _stats([]), "degraded": True, "reason": "该通知尚未解析"}
+        return {"steps": [], "stats": _stats([]), "schedule": schedule([], ""),
+                "degraded": True, "reason": "该通知尚未解析"}
 
     if not analysis.get("actionable", True):
-        return {"steps": [], "stats": _stats([]), "degraded": False,
+        return {"steps": [], "stats": _stats([]), "schedule": schedule([], ""),
+                "degraded": False,
                 "reason": "新闻资讯类内容无可办理事项，不生成清单"}
 
     cands = _candidates(content)
@@ -359,9 +362,12 @@ def build(notice: dict) -> dict:
         for step in _deadline_steps(analysis, deadline, len(steps)):
             steps.append(step)
 
+    sched = schedule(steps, deadline)
+
     return {
         "steps": steps,
         "stats": _stats(steps),
+        "schedule": sched,
         "degraded": not steps,
         "reason": "" if steps else "原文未发现可拆解的办理步骤（可能为纯资讯或表述过于笼统）",
     }
@@ -429,11 +435,198 @@ def _stats(steps: list[dict]) -> dict:
     }
 
 
+# ---------------- 倒排：从截止日反推「最晚什么时候必须动手」 ----------------
+#
+# ## 为什么「截止日期」不够
+#
+# 只告诉学生「11/25 前提交」，等于把时间管理全推给用户。真实卡人的不是截止日，
+# 是**前置动作的工期**：成绩单要去教务处开（2 个工作日）、导师签字要等（1 天）、
+# 学院盖章要走流程（2 天）。11/25 截止而链上要 5 个工作日，那 **11/18 之后动手
+# 就一定来不及**——这个日期原文里根本没有，是算出来的。
+#
+# ## 为什么不猜
+#
+# 通知原文几乎从不写工期，所以这里的工期是**保守估计**而不是抽取结果。估不出来
+# 的步骤不做假设性填充，直接进 `unknown_durations`，由界面标注「按 0 个工作日计」。
+# 宁可低估（让人早点动手）也不高估（让人以为还来得及）。
+
+# 常见动作的保守工期（工作日）。顺序有意义：先匹配更具体的词。
+_EFFORT_DAYS = (
+    ("成绩单", 3), ("在读证明", 3), ("推荐信", 3),
+    ("审核", 3), ("审批", 3), ("公示", 3),
+    ("盖章", 2), ("公章", 2), ("证明", 2),
+    ("签字", 1), ("签名", 1), ("导师", 1),
+    ("体检", 1), ("面试", 1), ("答辩", 1),
+    ("打印", 1), ("复印", 1), ("装订", 1), ("密封", 1),
+    ("填写", 1), ("填报", 1), ("准备", 1), ("缴纳", 1), ("缴费", 1),
+    ("上传", 0), ("提交", 0), ("发送", 0), ("下载", 0), ("登录", 0), ("注册", 0),
+)
+
+_MAX_EFFORT = 5  # 单步最多按 5 个工作日估；再多说明原文没把流程说清，不该替它编
+
+
+def _effort_days(text: str) -> int | None:
+    """估计单个步骤要几个工作日；估不出来返回 None（不猜）。"""
+    for word, days in _EFFORT_DAYS:
+        if word in text:
+            return min(days, _MAX_EFFORT)
+    return None
+
+
+def _minus_workdays(day: dt.date, n: int) -> dt.date:
+    """从 day 往前推 n 个工作日（跳过周末）。"""
+    cur = day
+    left = max(0, int(n))
+    while left > 0:
+        cur -= dt.timedelta(days=1)
+        if cur.weekday() < 5:
+            left -= 1
+    return cur
+
+
+def _workdays_between(start: dt.date, end: dt.date) -> int:
+    """start 到 end 之间的工作日数；end 早于 start 返回负数。"""
+    if end < start:
+        return -_workdays_between(end, start)
+    n = 0
+    cur = start
+    while cur < end:
+        cur += dt.timedelta(days=1)
+        if cur.weekday() < 5:
+            n += 1
+    return n
+
+
+def _topo(steps: list[dict]) -> tuple[list[int], bool]:
+    """返回 (拓扑序, 是否有环)。
+
+    `depends_on` 只指向更早的步骤，正常构造下必然无环；仍然做一次真拓扑排序，
+    因为「无环」是倒排能成立的前提——有环就该拒绝出结果，而不是算出一个假的
+    最晚开始时间。
+    """
+    seqs = [s["seq"] for s in steps]
+    preds = {s["seq"]: (s.get("depends_on") or 0) for s in steps}
+    indeg = {q: 0 for q in seqs}
+    succ: dict[int, list[int]] = {q: [] for q in seqs}
+    for q in seqs:
+        p = preds[q]
+        if p in succ and p != q:
+            succ[p].append(q)
+            indeg[q] += 1
+    queue = [q for q in seqs if indeg[q] == 0]
+    order: list[int] = []
+    while queue:
+        cur = queue.pop(0)
+        order.append(cur)
+        for nxt in succ[cur]:
+            indeg[nxt] -= 1
+            if indeg[nxt] == 0:
+                queue.append(nxt)
+    return order, len(order) != len(seqs)
+
+
+def schedule(steps: list[dict], deadline: str, ref: dt.date | None = None) -> dict:
+    """依赖图 + 倒排关键路径。
+
+    返回 {deadline, feasible, expired, project_latest_start, critical, steps[], ...}。
+    这是「提醒」到「排程」的那一步：输出不是「什么时候截止」，
+    而是「最晚什么时候必须开始办」。
+
+    ref 是「今天」，测试可注入固定日期以保证可复现。
+    """
+    today = ref or dt.date.today()
+    d = safe_iso_date(deadline)
+
+    if not steps:
+        return {"deadline": "", "feasible": False, "expired": False,
+                "project_latest_start": "", "critical": [],
+                "unknown_durations": [], "degraded": True,
+                "reason": "无办理步骤，无法倒排"}
+    if d is None:
+        return {"deadline": deadline or "", "feasible": False, "expired": False,
+                "project_latest_start": "", "critical": [],
+                "unknown_durations": [], "degraded": True,
+                "reason": f"截止日期不可解析（{deadline!r}），不做倒排"}
+
+    order, cyclic = _topo(steps)
+    if cyclic:
+        return {"deadline": d.isoformat(), "feasible": False, "expired": False,
+                "project_latest_start": "", "critical": [],
+                "unknown_durations": [], "degraded": True,
+                "reason": "步骤依赖成环，倒排无解（拒绝输出猜测的最晚开始时间）"}
+
+    by_seq = {s["seq"]: s for s in steps}
+    dur: dict[int, int] = {}
+    unknown: list[int] = []
+    for s in steps:
+        e = _effort_days(s.get("title") or "")
+        if e is None:
+            unknown.append(s["seq"])
+            dur[s["seq"]] = 0
+        else:
+            dur[s["seq"]] = e
+
+    succ: dict[int, list[int]] = {q: [] for q in by_seq}
+    for s in steps:
+        p = s.get("depends_on") or 0
+        if p in succ and p != s["seq"]:
+            succ[p].append(s["seq"])
+
+    # 逆拓扑求最晚开始：LS(seq) = 截止日 - 该步及其全部后继的工期之和
+    latest: dict[int, dt.date] = {}
+    for q in reversed(order):
+        lf = min((latest[x] for x in succ[q]), default=d)
+        latest[q] = _minus_workdays(lf, dur[q])
+
+    project_latest = min(latest.values())
+    is_expired = d < today
+
+    out: list[dict] = []
+    for s in steps:
+        q = s["seq"]
+        ls = latest[q]
+        out.append({
+            "seq": q,
+            "title": s.get("title") or "",
+            "offline": bool(s.get("offline")),
+            "depends_on": s.get("depends_on") or 0,
+            "duration_days": dur[q],
+            "duration_estimated": q not in unknown,
+            "latest_start": ls.isoformat(),
+            "latest_finish": min((latest[x] for x in succ[q]), default=d).isoformat(),
+            "slack_days": _workdays_between(today, ls),
+            # 关键路径上的一步：它的最晚开始就是整个项目的最晚开始，
+            # 它一拖，全部往后拖
+            "critical": ls == project_latest,
+            "source": s.get("source") or "",
+        })
+
+    return {
+        "deadline": d.isoformat(),
+        "today": today.isoformat(),
+        "feasible": project_latest >= today,
+        "expired": is_expired,
+        "project_latest_start": project_latest.isoformat(),
+        "critical": [x["seq"] for x in out if x["critical"]],
+        "unknown_durations": unknown,
+        "total_workdays": sum(dur.values()),
+        "steps": out,
+        "degraded": False,
+        "reason": "",
+        "assumption": ("工期为保守估计，非原文抽取；" if unknown else "")
+                      + (f"{len(unknown)} 个步骤未匹配到工期词，按 0 个工作日计"
+                         if unknown else "全部步骤工期可估"),
+    }
+
+
 def describe() -> dict:
     return {
-        "capability": "办理清单拆解",
-        "strategy": "规则抽取编号条目与办理动词开头的短句，再补材料清单，最后挂截止锚点",
+        "capability": "办理清单拆解 + 依赖图倒排",
+        "strategy": ("规则抽取编号条目与办理动词开头的短句，再补材料清单，最后挂截止锚点；"
+                     "按 depends_on 建 DAG，从截止日逆推每步最晚开始时间"),
         "offline_words": len(_OFFLINE_WORDS),
         "online_words": len(_ONLINE_WORDS),
         "max_steps": _MAX_STEPS,
+        "effort_rules": len(_EFFORT_DAYS),
+        "max_effort_days": _MAX_EFFORT,
     }

@@ -56,6 +56,19 @@ MUTATIONS: list[tuple[str, str, str, str, str]] = [
      "    if cond:\n        PASSED += 1", "    if True:\n        PASSED += 1"),
     ("M11", "断言名重复导致项数虚高", "tests/test_smoke.py",
      'check("健康检查返回 ok",', 'check("同标题不同正文不算重复（正文参与指纹）",'),
+    ("M12", "倒排忽略依赖链（最晚开始时间晚于现实）", "app/services/checklist.py",
+     "        lf = min((latest[x] for x in succ[q]), default=d)\n"
+     "        latest[q] = _minus_workdays(lf, dur[q])",
+     "        lf = d\n        latest[q] = _minus_workdays(lf, dur[q])"),
+    ("M13", "倒排不跳周末（工作日算成自然日）", "app/services/checklist.py",
+     "        if cur.weekday() < 5:\n            left -= 1",
+     "        left -= 1"),
+    ("M14", "依赖成环时仍然输出猜测值", "app/services/checklist.py",
+     '    if cyclic:\n        return {"deadline": d.isoformat(), "feasible": False, "expired": False,',
+     '    if False and cyclic:\n        return {"deadline": d.isoformat(), "feasible": False, "expired": False,'),
+    ("M15", "倒排面板把算出来的日期说成原文日期", "app/static/js/app.js",
+     "日期为按依赖关系逆推的最晚开始时间，原文并未写出",
+     "日期来自原文"),
 ]
 
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".git", ".pytest_cache",

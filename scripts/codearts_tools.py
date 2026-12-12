@@ -46,7 +46,7 @@ FENCE = "```"
 # 赛题原文没有规定答辩 PPT 页数（初赛建议 10—15 页，总决赛模板无此限制），
 # 所以这个数字跟的是 build_ppt.py 的实际产物，而不是某个外部上限。
 # 改 PPT 结构时只改这里，标签、断言与提示都用它派生，避免三处硬编码走散。
-PPT_PAGES = 23
+PPT_PAGES = 24
 
 FILE_MAP = {
     "P0": "P00_system.md",
@@ -90,7 +90,10 @@ LEGACY_HINTS = (
 )
 LEGACY_PATTERNS = (
     (r"81 项", "旧自检项数"),
-    (r"9700", "旧源码行数"),
+    # 旧源码行数 9700 必须加数字边界：规模涨到 19700 后，无边界写法会把新值
+    # 「19700」当成旧值命中，于是口径一正确反而报错。这是第二次踩「数字跨位数」
+    # 的坑（前一次是 (\d{4}) 截断 10100），检查工具自身的价值就在这里。
+    (r"(?<!\d)9700(?!\d)", "旧源码行数"),
     (r"五层保护", "禁用表述（禁令中允许）"),
     (r"96% 匹配", "禁用表述（禁令中允许）"),
     (r"效率提升\s*\d", "未实测的效率百分比"),
@@ -309,7 +312,7 @@ def _submit_index() -> str:
 ```bash
 python scripts/codearts_tools.py bootstrap --check   # 骨架是否齐全
 python scripts/codearts_tools.py verify              # 口径 / 页数 / 字数 / 资产
-python scripts/ci_gate.py                            # 9 阶段门禁
+python scripts/ci_gate.py                            # 11 阶段门禁
 ```
 
 > 在上述真实记录补齐前，`docs/design_compliance.md`、README、PPT 第 16 页与测试报告中
@@ -583,6 +586,20 @@ def _endpoints() -> int:
     return n
 
 
+def _gate_stages() -> int:
+    """现场数 ci_gate.py 的 STAGES 条目，而不是相信文档里写的数字。
+
+    这条检查是补漏来的：`fix(db)` 把 STAGES 从 9 加到 11 时，门禁全绿、
+    E3/E4 证据全绿，因为没有任何一处去核对「文档说的阶段数 = 代码里的阶段数」。
+    口径漂移最坏的形态就是这样——所有检查都在验证彼此，没人验证源头。
+    """
+    src = (ROOT / "scripts" / "ci_gate.py").read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"STAGES[^=]*=\s*\[(.*?)\n\]", src, re.S)
+    if not m:
+        return -1
+    return len(re.findall(r'\(\s*"[^"]+",\s*\[', m.group(1)))
+
+
 def _metrics() -> dict:
     """现场采集快照；缺失时返回空字典，由 verify 明确报 FAIL 而不是用旧值兜底。"""
     p = ROOT / "docs" / "metrics.json"
@@ -666,6 +683,49 @@ def cmd_verify(strict: bool = False) -> int:
         miss = [k for k in keys if k not in text]
         r.add("PASS" if not miss else "FAIL", f"{rel} 关键口径",
               "齐全" if not miss else "缺 " + " / ".join(miss))
+
+    # 3.5 门禁阶段数：代码说几个阶段，材料就必须写几个阶段。
+    # 之前没有任何一处做过这个比对，于是 STAGES 从 9 加到 11 时文档全部停在 9，
+    # 而门禁、证据链、自检三边都是绿的——它们互相验证，却没人验证源头。
+    stages = _gate_stages()
+    if stages <= 0:
+        r.add("FAIL", "门禁阶段数", "无法从 scripts/ci_gate.py 解析 STAGES")
+    else:
+        stated = int(_metrics().get("checks", {}).get("gate_stages", -1))
+        r.add("PASS" if stated == stages else "FAIL", "门禁阶段数快照",
+              f"metrics.json -> {stated} / ci_gate.py 实有 {stages}" if stated == stages
+              else f"快照 {stated} 与实有 {stages} 不一致，先跑 scripts/evidence.py --collect")
+        # 同一串文案在多份材料里重复出现，只有「数字 + 阶段 + 门禁类后缀」才算口径，
+        # 历史叙述（含「当时」「此前」等提示词的行）不参与比对。
+        stage_pat = re.compile(r"(?<![\d.])(\d{1,2})\s*/\s*\d{1,2}\s*阶段"
+                               r"|(?<![\d.])(\d{1,2})\s*阶段\s*(?:\*\*)?\s*"
+                               r"(?:门禁|全通过|，失败即停|（含环境体检）)")
+        drift: list[str] = []
+        for p in [ROOT / "README.md", *docs_md,
+                  ROOT / "codearts" / "README.md",
+                  ROOT / "codearts" / "templates" / "填写示例.md",
+                  *(ROOT / "codearts" / "prompts").glob("*.md")]:
+            if not p.exists():
+                continue
+            try:
+                rel = p.relative_to(ROOT).as_posix()
+            except ValueError:
+                rel = p.name
+            # 证据页是 evidence.py 生成的产物，里面的 0/11 是「上次门禁没通过」的
+            # 失败记录，不是口径漂移；拿生成物当口径依据会形成自指死锁。
+            if rel == "docs/quality_evidence.md":
+                continue
+            for lineno, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                if any(h in line for h in LEGACY_HINTS):
+                    continue
+                for m in stage_pat.finditer(line):
+                    got = int(m.group(1) or m.group(2))
+                    if got != stages:
+                        drift.append(f"{rel}:{lineno} 写 {got} / 实有 {stages} -> {m.group(0)!r}")
+        r.add("PASS" if not drift else "FAIL", "门禁阶段数口径",
+              f"{stages} 阶段，材料一致" if not drift else f"{len(drift)} 处漂移")
+        for d in drift[:10]:
+            print("       ", d)
 
     # 4 旧值扫描（行级豁免：白名单文件里只有说明性引用行可放过）
     # 常驻提示词也纳入扫描：它每次会话都会被加载，一旦写回旧基线影响面最大。

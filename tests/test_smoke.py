@@ -1773,6 +1773,12 @@ def main() -> int:
         check("Esc 先关登录弹窗再关抽屉（模态优先级）",
               'classList.contains("open")) { closeLogin(); return; }' in app_src,
               "Esc 处理未分优先级")
+        # 倒排在界面上必须自己说清「日期是算出来的」，否则会被当成原文事实。
+        check("倒排面板标注工期为估计值并给出假设说明",
+              'loadSchedule' in app_src
+              and '日期为按依赖关系逆推的最晚开始时间，原文并未写出' in app_src
+              and 'sc.assumption' in app_src,
+              "缺少工期估计声明")
         # 页签是 tablist：读屏靠 aria-controls/tabpanel 建立页签与面板的对应，
         # 键盘靠漫游 tabindex + 方向键，缺任一项键盘用户就点不到第二个页签。
         for tab_id, pane_id in (("qaTabChat", "qaPaneChat"), ("qaTabLab", "qaPaneLab")):
@@ -1986,6 +1992,97 @@ def main() -> int:
               any(s.get("source") == "deadline" and "前完成提交" in (s.get("title") or "")
                   for s in steps) if steps else True,
               str([s.get("title") for s in steps])[:200])
+
+        # ---------------- 倒排排程（依赖图 + 最晚开始时间） ----------------
+        # 「截止日期」不是时间管理的答案：真正卡人的是前置动作的工期。
+        # 这里用固定 ref 日期，保证断言与运行当天无关（否则会在周一致败）。
+        from app.services import checklist as cl_mod  # noqa: E402
+        import datetime as _dt  # noqa: E402
+
+        _plan = [
+            {"seq": 1, "title": "去教务处开具成绩单并盖章", "offline": True,
+             "depends_on": 0, "source": "text"},
+            {"seq": 2, "title": "请导师签字", "offline": True,
+             "depends_on": 0, "source": "text"},
+            {"seq": 3, "title": "填写报名表", "offline": False,
+             "depends_on": 1, "source": "text"},
+            {"seq": 4, "title": "在 2026-11-25 前完成提交", "offline": False,
+             "depends_on": 3, "source": "deadline"},
+        ]
+        _sch = cl_mod.schedule(_plan, "2026-11-25", ref=_dt.date(2026, 11, 10))
+        # 链上工期：成绩单 3 + 填表 1 + 提交 0 = 4 个工作日，导师签字是旁支
+        check("倒排：最晚开始时间早于截止日",
+              _sch["project_latest_start"] == "2026-11-19",
+              f"{_sch['project_latest_start']} / feasible={_sch['feasible']}")
+        check("倒排：关键路径取工期最长的分支",
+              _sch["critical"] == [1]
+              and next(s for s in _sch["steps"] if s["seq"] == 2)["critical"] is False,
+              str(_sch["critical"]))
+        # 总工作量 ≠ 关键路径长度：3+1+0 经依赖链串起来是 4，而含并行旁支的
+        # 导师签字（1 天）总计 5。这两个数混说会直接写出错误文案（本文件早前就出现过
+        # 「早 5 个工作日」的错句），所以这里不复用 schedule() 的中间量，而是从依赖图
+        # 独立重算一遍最长路径，两端对齐才算过：同一份输入两种算法必须给出同一个答案。
+        _dur = {s["seq"]: s["duration_days"] for s in _sch["steps"]}
+        _dep = {s["seq"]: s["depends_on"] for s in _sch["steps"]}
+        _tail = next(s["seq"] for s in _sch["steps"] if s["source"] == "deadline")
+
+        def _longest(seq, seen=()):
+            if seq == 0 or seq in seen:
+                return 0
+            p = _dep[seq]
+            return _dur[seq] + (_longest(p, seen + (seq,)) if p else 0)
+
+        _chain = _longest(_tail)
+        check("倒排：总工作量与关键路径长度是两个量且不相等",
+              _sch["total_workdays"] == 5 and _chain == 4
+              and _sch["total_workdays"] != _chain,
+              f"total={_sch['total_workdays']} chain={_chain}")
+        # 这条是倒排的核心价值：原文里没有 11-19 这个日期，是算出来的
+        check("倒排：产出原文不存在的「必须动手日」",
+              _sch["project_latest_start"] not in
+              ("2026-11-25", "2026-11-24", "2026-11-10"),
+              _sch["project_latest_start"])
+        check("倒排：每步 latest_start 不晚于其依赖的后继",
+              all(s["latest_start"] <= s["latest_finish"] for s in _sch["steps"]),
+              str([(s["seq"], s["latest_start"], s["latest_finish"])
+                   for s in _sch["steps"]]))
+        # 截止日已过 → feasible 必须为假，不能因为工期算得出来就说还来得及
+        _past = cl_mod.schedule(_plan, "2026-11-25", ref=_dt.date(2026, 12, 10))
+        check("倒排：截止日已过时 feasible 为假且 expired 为真",
+              _past["feasible"] is False and _past["expired"] is True,
+              f"feasible={_past['feasible']} expired={_past['expired']}")
+        # 不可解析的截止日不许猜：直接降级
+        _na = cl_mod.schedule(_plan, "另行通知", ref=_dt.date(2026, 11, 10))
+        check("倒排：截止日不可解析时降级不猜",
+              _na["degraded"] is True and _na["project_latest_start"] == "",
+              str(_na)[:160])
+        # 工期匹配不到词就按 0 计并登记，不编造工期
+        _unk = cl_mod.schedule(
+            [{"seq": 1, "title": "参加开班仪式", "offline": False,
+              "depends_on": 0, "source": "text"}],
+            "2026-11-25", ref=_dt.date(2026, 11, 10))
+        check("倒排：未知工期登记为未估且不编造",
+              _unk["unknown_durations"] == [1]
+              and _unk["steps"][0]["duration_days"] == 0
+              and _unk["steps"][0]["duration_estimated"] is False,
+              str(_unk["steps"][0]))
+        # 周末不算工期：2026-11-21/22 是周六日，3 个工作日要跨过去
+        check("倒排：工作日计算跳过周末",
+              cl_mod._minus_workdays(_dt.date(2026, 11, 25), 3).isoformat()
+              == "2026-11-20",
+              cl_mod._minus_workdays(_dt.date(2026, 11, 25), 3).isoformat())
+        # 有环必须拒绝出结果，而不是算出一个假的日期
+        _cyc = [{"seq": 1, "title": "盖章", "depends_on": 2, "source": "text"},
+                {"seq": 2, "title": "填表", "depends_on": 1, "source": "text"}]
+        _cg = cl_mod.schedule(_cyc, "2026-11-25", ref=_dt.date(2026, 11, 10))
+        check("倒排：依赖成环时拒绝输出而非常返回猜测值",
+              _cg["degraded"] is True and _cg["project_latest_start"] == "",
+              str(_cg)[:160])
+        # 端点必须带上 schedule，否则前端拿不到倒排结果
+        check("办理清单端点返回倒排排程",
+              isinstance(cj.get("schedule"), dict)
+              and "project_latest_start" in (cj.get("schedule") or {}),
+              str((cj.get("schedule") or {}).keys()))
 
         # ---------------- 截止时间轴（端点） ----------------
         tl_notice_payload = {

@@ -199,7 +199,7 @@ python scripts/codearts_tools.py bootstrap --check
 5. 无真实凭证时，RDS / DCS Redis / MaaS / ECS 一律写「代码就绪，待开通验证」。
 6. 不改 docs/ui_design.md 的设计变量与 Arctic Glass 语义；不加满屏蓝色、发光粒子、霓虹。
 7. 申报材料：作品简介 <= 500 字，作品介绍两项 <= 500 / <= 1000 字；
-   PPT 固定 23 页，作品信息收集表固定 16 行表格；改文案后复核字数与页数。
+   PPT 固定 24 页，作品信息收集表固定 16 行表格；改文案后复核字数与页数。
 8. 所有「待验证 / 待补齐」状态保持如实，不得提前改成「已完成」。
 9. 不把 codearts/ 下的模板、示例、作战台、A 系列提示词与 11_CodeArts使用记录/ 的
    空骨架写成「CodeArts 已实操」；不硬编码 Windows 绝对路径；不破坏 bootstrap 幂等。
@@ -210,7 +210,7 @@ python scripts/codearts_tools.py bootstrap --check
 13. 不删除质量证据报告里的边界清单；无证据的事项留在边界里。
 
 【状态边界】
-已验证：本地启动链路、端到端自检、变异检出率、9 阶段门禁、交付件口径体检、
+已验证：本地启动链路、端到端自检、变异检出率、11 阶段门禁、交付件口径体检、
         提示词单一数据源、提交骨架完整性、本地 HTTP 端点巡检。
 待补齐：CodeArts 真实会话导出与七类带日期截图、五类留痕记录的真实内容、
         队名 / 队员 / 指导教师 / 联系方式等占位替换。
@@ -293,7 +293,7 @@ python scripts/mutation_audit.py                 # 退出码 0；全部变异被
 python scripts/evidence.py --collect             # 退出码 0；E1—E9 退出码全 0
 python scripts/evidence.py --check               # 退出码 0；口径与磁盘一致
 python scripts/codearts_tools.py all             # 退出码 0；只读自检无 FAIL
-python scripts/ci_gate.py                        # 退出码 0；9 阶段全通过
+python scripts/ci_gate.py                        # 退出码 0；11 阶段全通过
 ```
 
 仅在改动范围涉及对应资产时才额外跑：`split --check`（提示词）、`bootstrap --check`（骨架）、
@@ -843,12 +843,12 @@ docs/质量证据总览.html 里有一份明确列出的边界清单。
 | 10 | `python scripts/codearts_tools.py bootstrap --check` | 退出码 0，18 个文件齐全 | 骨架缺文件；幂等不得覆盖已填内容 |
 | 11 | `python scripts/codearts_tools.py verify` | 退出码 0，无 FAIL | 口径 / 旧值 / 端点数 / 资产完整性有问题 |
 | 12 | `python scripts/codearts_tools.py all` | 退出码 0 | 只读自检全集有红项 |
-| 13 | `python scripts/ci_gate.py` | 退出码 0，9 阶段全通过 | 构建质量门禁；失败即停 |
+| 13 | `python scripts/ci_gate.py` | 退出码 0，11 阶段全通过 | 构建质量门禁；失败即停 |
 | 14 | `python run.py --check` | 退出码 0，打印正确访问地址 | 端口被占用 / 依赖缺失 / 通配地址告警 |
 | 15 | 启动后逐路径 HTTP GET | 8 个端点全 200 | 服务未起或某接口 5xx |
-| 16 | `python ../../申报材料/build_ppt.py` | 退出码 0，23 页 | 模板或依赖问题；先查 Office 占用 |
+| 16 | `python ../../申报材料/build_ppt.py` | 退出码 0，24 页 | 模板或依赖问题；先查 Office 占用 |
 | 17 | `python ../../申报材料/fill_form.py` | 退出码 0，16 行表格、三项字数在限 | 文案超限；最小压缩而非改限制 |
-| 18 | `python ../../申报材料/export_pdf.py` | 退出码 0，23 页 | PowerPoint / pywin32 环境问题 |
+| 18 | `python ../../申报材料/export_pdf.py` | 退出码 0，24 页 | PowerPoint / pywin32 环境问题 |
 
 **证据编号对照**（`docs/metrics.json` → `evidence[]`）：
 
@@ -856,7 +856,7 @@ docs/质量证据总览.html 里有一份明确列出的边界清单。
 | --- | --- | --- | --- |
 | E1 | 端到端业务自检 | L1 | N 项通过 / 0 失败 |
 | E2 | 自检变异检出率 | L3 | 全部变异被检出 |
-| E3 | 构建与质量门禁 | L1 | 9/9 阶段 |
+| E3 | 构建与质量门禁 | L1 | 11/11 阶段 |
 | E4 | 交付件口径体检 | L2 | N 项 / 失败 0 |
 | E5 | 提示词单一数据源 | L2 | 11 份逐字一致 |
 | E6 | 提交骨架完整性 | L2 | 18 个文件齐全 |
@@ -898,7 +898,7 @@ L3 可核验（有反向验证或现场可抽查的独立证据）。
 - 本地启动链路（`run.py --check`、8 个 HTTP 端点、health 身份校验）
 - 端到端业务自检与负向哨兵、断言名唯一性守卫
 - 业务缺陷变异检出率（临时副本，主工程只读）
-- 9 阶段构建门禁、交付件口径体检、提示词单一数据源、骨架完整性
+- 11 阶段构建门禁、交付件口径体检、提示词单一数据源、骨架完整性
 - 现场证据链（`metrics.json` / 文字报告 / 单页总览）与口径自动回灌
 
 ### 7.2 待补齐（团队实操 / 填写）

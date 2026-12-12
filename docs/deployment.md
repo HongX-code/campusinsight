@@ -143,7 +143,7 @@ Nginx 反向代理（80 → 8000），并放通安全组 80 端口即可从外�
 
 **一键开工（v1.1 起）**：按 `docs/codearts_prompts.md` §1.0 先跑 `codearts_tools.py doctor`
 确认解释器前缀（本机 `python` 指向未装依赖的 3.13，正确前缀为 `py -3.12`），再跑 `bootstrap`
-生成 `11_CodeArts使用记录/` 的 18 个文件骨架，最后用 `ci_gate.py --dry-run` 核对 9 阶段门禁。
+生成 `11_CodeArts使用记录/` 的 18 个文件骨架，最后用 `ci_gate.py --dry-run` 核对 11 阶段门禁。
 逐日任务、11 条短提示词与七类截图清单可在 `codearts/CodeArts实操作战台.html` 单页查看
 （离线可用，勾选进度保存在本机浏览器；打印 / 存 PDF 可作团队执行卡）。
 

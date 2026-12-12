@@ -79,6 +79,19 @@ def http_probe() -> dict:
             "available": ok > 0}
 
 
+def gate_stage_count() -> int:
+    """门禁阶段数按 `scripts/ci_gate.py` 的 STAGES 现场数，不写死。
+
+    写死的 9 在阶段表扩到 11 之后没有任何地方会报错：门禁全绿、证据全绿，
+    只有材料里的数字悄悄落后。这里与 scale_sync 回灌共用同一个现场值。
+    """
+    src = (ROOT / "scripts" / "ci_gate.py").read_text(encoding="utf-8")
+    m = re.search(r"STAGES[^=]*=\s*\[(.*?)\n\]", src, re.S)
+    if not m:
+        return 0
+    return len(re.findall(r'\(\s*"[^"]+",\s*\[', m.group(1)))
+
+
 def snapshot(scale: dict, checks: dict) -> dict:
     """先落一版最小快照，供 scale_sync 回灌当前口径使用。"""
     return {
@@ -127,7 +140,7 @@ def collect(verbose: bool = True) -> dict:
         "smoke_passed": passed, "smoke_failed": failed,
         "mutation_detected": m_detected, "mutation_total": m_total,
         "mutation_baseline_ok": m_baseline_ok,
-        "gate_stages": 9, "gate_passed": 0, "verify_items": 0, "verify_failed": 0, "verify_skipped": 0,
+        "gate_stages": gate_stage_count(), "gate_passed": 0, "verify_items": 0, "verify_failed": 0, "verify_skipped": 0,
         "prompts": 0, "skeleton": 0, "http_ok": 0, "http_total": len(HTTP_PATHS),
     }
     METRICS_JSON.write_text(json.dumps(snapshot(scale, checks), ensure_ascii=False, indent=2),
@@ -159,7 +172,7 @@ def collect(verbose: bool = True) -> dict:
     else:
         # 解析不到完整三元组时不能静默当作「0 跳过」：证据链要求覆盖完整。
         checks["verify_skipped"] = -1
-    checks["gate_passed"] = 9 if gate["exit_code"] == 0 else 0
+    checks["gate_passed"] = checks["gate_stages"] if gate["exit_code"] == 0 else 0
     pm = re.search(r"(\d+)/(\d+)", split_check["stdout"])
     checks["prompts"] = int(pm.group(1)) if pm else (11 if split_check["exit_code"] == 0 else 0)
     bm = re.search(r"(\d+)/(\d+)", bootstrap["stdout"])
@@ -178,7 +191,9 @@ def collect(verbose: bool = True) -> dict:
             else f"基线未通过，{m_detected}/{m_total} 不采信"), "L3",
            "临时副本注入真实业务缺陷，主工程只读；基线失败时不采信检出率"),
         ev("E3", "构建与质量门禁", gate,
-           first_match(r"\d+/\d+\s*阶段[^\n]*", gate["stdout"], "9/9 阶段" if gate["exit_code"] == 0 else "未通过"),
+           first_match(r"\d+/\d+\s*阶段[^\n]*", gate["stdout"],
+                       f"{checks['gate_stages']}/{checks['gate_stages']} 阶段"
+                       if gate["exit_code"] == 0 else "未通过"),
            "L1", "失败即停，不吞退出码"),
         ev("E4", "交付件口径体检", verify,
            f"{checks['verify_items']} 项 / 失败 {checks['verify_failed']} / 跳过 {checks['verify_skipped']}", "L2",

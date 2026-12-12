@@ -11,7 +11,9 @@
   因为它属于环境缺失而非代码缺陷；
 - 门禁只覆盖本地可验证项，云资源未开通不应阻塞构建（见 docs/codearts_prompts.md §4.2 Day 6）；
 - 第 1 阶段先做环境体检：本机 `python` 可能指向未装依赖的版本，宁可早失败并给出正确前缀，
-  也不要让后面 8 个阶段用错解释器、报出一串看不懂的 ModuleNotFoundError。
+  也不要让后续阶段用错解释器、报出一串看不懂的 ModuleNotFoundError。
+- 阶段总数以 STAGES 长度为准，材料里的数字由 `scripts/scale_sync.py` 回灌、
+  由 `verify` 现场核对；此处不写死数字，避免加阶段时口径悄悄落后。
 """
 from __future__ import annotations
 
@@ -65,7 +67,7 @@ NODE = find_node()
 STAGES: list[tuple[str, list[str], str]] = [
     ("环境体检", [PY, "scripts/codearts_tools.py", "doctor", "--strict"], "用错解释器时立即给出可用前缀"),
     ("语法编译", [PY, "-m", "compileall", "-q", "app", "scripts", "tests"], "Python 全量编译"),
-    ("服务层自检", [PY, "tests/test_smoke.py"], "344 项端到端断言"),
+    ("服务层自检", [PY, "tests/test_smoke.py"], "356 项端到端断言"),
     # 两道结构检查放在评测之前：建表脚本与 ORM 走散、SQL 结构笔误，
     # 都会让「云端按文档复现」直接失败，而这类错误跑评测是发现不了的。
     ("SQL 与 ORM", [PY, "tools/check_schema.py"], "init.sql 的表/列/类型 = ORM"),

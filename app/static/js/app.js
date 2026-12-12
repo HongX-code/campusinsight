@@ -1045,6 +1045,7 @@ function renderDrawer(n) {
       </div>
       ${a.review_note && !isNews ? `<div class="evi static" style="margin-top:12px">${esc(a.review_note)}</div>` : ""}
       ${timelineHTML}
+      ${isNews ? "" : '<div id="schedPanel"></div>'}
       ${tableHTML}
       ${checksHTML}`;
   } else {
@@ -1065,6 +1066,67 @@ function renderDrawer(n) {
     <div class="sec-title">通知原文 <span class="line"></span></div>
     <div class="hint" style="margin-bottom:8px">点击上方任意「原文依据」可在此处定位并高亮对应句子。</div>
     <div class="content-box">${pretty(n.content)}</div>`;
+
+  if (!isNews) loadSchedule(n.id);
+}
+
+/* 依赖图倒排：把「什么时候截止」变成「最晚什么时候必须动手」。
+   截止日原文里写着，最晚开始日原文里没有——它是按依赖链和工期逆推出来的，
+   所以这里必须写明「工期为估计值」，不能让学生以为原文就这么写的。 */
+async function loadSchedule(noticeId) {
+  const box = $("#schedPanel");
+  if (!box) return;
+  let r;
+  try {
+    r = await api(`/api/notices/${noticeId}/checklist`, { cache: 20000 });
+  } catch (e) {
+    box.innerHTML = "";
+    return;
+  }
+  const sc = (r && r.schedule) || {};
+  const steps = sc.steps || [];
+  if (!steps.length || sc.degraded) {
+    const why = sc.reason || "无可排程的办理步骤";
+    box.innerHTML = `
+      <div class="sec-title">倒排排程 <span class="line"></span></div>
+      <div class="tl-panel"><div class="hint">${esc(why)}</div></div>`;
+    return;
+  }
+
+  const late = sc.feasible === false;
+  const head = late
+    ? `<span class="tag warn">按目前工期已来不及</span>`
+    : `<span class="tag ok">最晚 ${esc(sc.project_latest_start)} 动手</span>`;
+  const slack = (() => {
+    const s = steps.find((x) => x.critical);
+    if (!s) return "";
+    const d = s.slack_days;
+    return d >= 0 ? `距离最晚开始还有 ${d} 个工作日` : `已晚于最晚开始 ${-d} 个工作日`;
+  })();
+
+  box.innerHTML = `
+    <div class="sec-title">倒排排程 <span class="line"></span></div>
+    <div class="tl-panel">
+      <div class="tl-head">
+        ${head}
+        <span class="hint">截止 ${esc(sc.deadline)} · 链路共 ${sc.total_workdays} 个工作日</span>
+      </div>
+      ${slack ? `<div class="hint" style="margin:6px 0">${esc(slack)}（关键路径：${sc.critical.map((q) => "#" + q).join("、")}）</div>` : ""}
+      <ol class="tl-list" style="padding-left:16px;margin:8px 0 0">
+        ${steps.map((s) => `
+          <li class="tl-node ${s.critical ? "is-mine" : ""}">
+            <span class="tl-date">${esc(s.latest_start)}</span>
+            <span class="tl-act">${esc(s.title)}</span>
+            ${s.critical ? '<span class="tag ai">关键路径</span>' : ""}
+            ${s.offline ? '<span class="tag kind">线下</span>' : ""}
+            <span class="tl-left">${s.duration_estimated ? s.duration_days + " 工作日" : "工期未估"}</span>
+          </li>`).join("")}
+      </ol>
+      <div class="hint" style="margin-top:8px">
+        日期为按依赖关系逆推的最晚开始时间，原文并未写出；${esc(sc.assumption || "")}。
+        估不出工期的步骤按 0 个工作日计，只会让提醒更早，不会更晚。
+      </div>
+    </div>`;
 }
 
 async function analyzeNotice(id, btn) {
