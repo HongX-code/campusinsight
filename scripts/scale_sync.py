@@ -151,8 +151,12 @@ def count_ppt_pages() -> int:
     cands: list[Path] = []
     for base in roots:
         if base.is_dir():
-            cands.extend(sorted(p for p in base.glob("*答辩PPT*.pptx")
-                                if not p.name.startswith("~$")))
+            # 必须排除官方空模板（…-学校-队名-队长姓名-手机号（…阶段）.pptx，4 页），
+            # 否则 sorted() 先命中它，页数被数成 4，再回灌就把全文档的页数写成 4 页。
+            cands.extend(p for p in base.glob("*答辩PPT*.pptx")
+                         if not p.name.startswith("~$") and "学校-队名" not in p.name)
+    # 同名多份时取最近修改的那份，避免读到历史副本
+    cands.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     for p in cands:
         try:
             return len(Presentation(str(p)).slides)

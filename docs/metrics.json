@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-13 18:52:57",
+  "generated_at": "2026-12-13 21:01:22",
   "python": "3.12",
   "source": "现场执行，见 evidence 数组的 command / exit_code",
   "scale": {
-    "python_lines": 21298,
+    "python_lines": 21302,
     "frontend_lines": 5280,
-    "total_lines": 26578,
-    "scripts_lines": 7058,
+    "total_lines": 26582,
+    "scripts_lines": 7062,
     "html_lines": 648,
     "js_lines": 2795,
     "css_lines": 1837,
@@ -14,7 +14,7 @@
     "docs_md": 21,
     "screenshots": 24,
     "views": 9,
-    "ppt_pages": 24
+    "ppt_pages": 27
   },
   "checks": {
     "smoke_passed": 374,
@@ -27,8 +27,8 @@
     "e2e_expired": 0,
     "e2e_reach3": 1.0,
     "e2e_personas": 5,
-    "perf_p50_ms": 137.9,
-    "perf_p95_ms": 305.2,
+    "perf_p50_ms": 250.2,
+    "perf_p95_ms": 634.2,
     "perf_requests": 200,
     "perf_errors": 0,
     "gate_stages": 13,
@@ -74,7 +74,7 @@
       "name": "接口并发时延",
       "command": "python scripts/loadtest.py --json --write-doc",
       "exit_code": 0,
-      "key": "200 次请求 p50 137.9ms / p95 305.2ms / 错误 0",
+      "key": "200 次请求 p50 250.2ms / p95 634.2ms / 错误 0",
       "level": "L2",
       "note": "真实 uvicorn 进程 + 固定并发；只代表本机应用代码路径成本，云上并发容量另属边界项，不互相冒充"
     },
