@@ -6,7 +6,7 @@
 
 第十一届华为 ICT 大赛 · 中国创新赛 · 赛题1：基于华为云产品打造 AI 创新应用。
 
-工程规模约 26500 行源码（Python 21200 + 前端 5280）。
+工程规模约 26600 行源码（Python 21300 + 前端 5280）。
 
 ---
 
@@ -79,7 +79,7 @@ gaoxiao-zhixun/
 ├── miniprogram/            # 微信小程序端（87 项检查，共用同一套后端接口）
 ├── scripts/                # 采集、导入、评测、截图、门禁、证据链
 ├── tools/                  # 结构体检：check_schema / lint_sql / scan_secrets
-├── tests/test_smoke.py     # 端到端自检（373 项，采集用例离线可跑）
+├── tests/test_smoke.py     # 端到端自检（374 项，采集用例离线可跑）
 ├── requirements.txt
 ├── run.py                  # 本地启动器（--check 体检 / --open 打开浏览器）
 └── start_server.sh / .bat  # 一键启动
@@ -207,7 +207,7 @@ curl -s http://<ECS_IP>/api/ai/status  # cache.kind 应为 DCS
 
 ```bash
 python scripts/crawl.py --all --limit 6 --save data/real_notices.json   # 抓真实通知（需联网）
-python tests/test_smoke.py                  # 373 项端到端自检（无需联网）
+python tests/test_smoke.py                  # 374 项端到端自检（无需联网）
 python scripts/evaluate.py                  # 开发集评测（24 份）
 python scripts/evaluate.py --set holdout    # 留出集评测（8 份）
 python scripts/real_audit.py                # 真实集质量审计

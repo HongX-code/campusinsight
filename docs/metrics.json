@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-13 18:30:09",
+  "generated_at": "2026-12-13 18:52:57",
   "python": "3.12",
   "source": "现场执行，见 evidence 数组的 command / exit_code",
   "scale": {
-    "python_lines": 21230,
+    "python_lines": 21298,
     "frontend_lines": 5280,
-    "total_lines": 26510,
-    "scripts_lines": 6999,
+    "total_lines": 26578,
+    "scripts_lines": 7058,
     "html_lines": 648,
     "js_lines": 2795,
     "css_lines": 1837,
@@ -17,7 +17,7 @@
     "ppt_pages": 24
   },
   "checks": {
-    "smoke_passed": 373,
+    "smoke_passed": 374,
     "smoke_failed": 0,
     "mutation_detected": 16,
     "mutation_total": 16,
@@ -27,8 +27,8 @@
     "e2e_expired": 0,
     "e2e_reach3": 1.0,
     "e2e_personas": 5,
-    "perf_p50_ms": 134.4,
-    "perf_p95_ms": 343.9,
+    "perf_p50_ms": 137.9,
+    "perf_p95_ms": 305.2,
     "perf_requests": 200,
     "perf_errors": 0,
     "gate_stages": 13,
@@ -47,7 +47,7 @@
       "name": "端到端业务自检",
       "command": "python tests/test_smoke.py",
       "exit_code": 0,
-      "key": "373 项通过 / 0 失败",
+      "key": "374 项通过 / 0 失败",
       "level": "L1",
       "note": "离线可跑，独立临时数据库，不污染演示数据"
     },
@@ -74,7 +74,7 @@
       "name": "接口并发时延",
       "command": "python scripts/loadtest.py --json --write-doc",
       "exit_code": 0,
-      "key": "200 次请求 p50 134.4ms / p95 343.9ms / 错误 0",
+      "key": "200 次请求 p50 137.9ms / p95 305.2ms / 错误 0",
       "level": "L2",
       "note": "真实 uvicorn 进程 + 固定并发；只代表本机应用代码路径成本，云上并发容量另属边界项，不互相冒充"
     },
@@ -155,7 +155,7 @@
       "label": "日期容错放宽（脏日期重新流入）",
       "detected": true,
       "exit_code": 1,
-      "passed": 368,
+      "passed": 369,
       "failed": 1,
       "triggered": [
         "日期工具：非法字符串安全返回 None "
@@ -166,7 +166,7 @@
       "label": "规则校验恒通过（C1—C11 形同虚设）",
       "detected": true,
       "exit_code": 1,
-      "passed": 368,
+      "passed": 369,
       "failed": 1,
       "triggered": [
         "规则校验拦截『截止早于发布』 ['截止日期 2026-01-01 早于发布时间 2026-11-06', '截止日期 2026-01-01 未能在原文定位，已置空待复核']"
@@ -177,7 +177,7 @@
       "label": "硬条件冲突不再判暂不符合",
       "detected": true,
       "exit_code": 1,
-      "passed": 365,
+      "passed": 366,
       "failed": 4,
       "triggered": [
         "研究生对本科生限定通知判为暂不符合 match",
@@ -190,7 +190,7 @@
       "label": "删除通知不清理个人待办",
       "detected": true,
       "exit_code": 1,
-      "passed": 367,
+      "passed": 368,
       "failed": 2,
       "triggered": [
         "删除通知后无僵尸待办 [{'id': 2, 'user_id': 1, 'notice_id': 5, 'status': 'todo', 'remind_time': '', 'note': '', 'notice_title': '', 'deadline': None}, {'id': 1, 'user_id': 1, 'notice_id': 1, 'status': 'done', 'remind_time': '', 'note': '', 'notice_title': '关于举办2026年数学建模竞赛的通知', 'deadline': '2026-11-20'}]",
@@ -202,7 +202,7 @@
       "label": "问答 top_k 不透传",
       "detected": true,
       "exit_code": 1,
-      "passed": 368,
+      "passed": 369,
       "failed": 1,
       "triggered": [
         "问答 top_k 参数生效 top_k=1 -> 3 / top_k=3 -> 3"
@@ -213,7 +213,7 @@
       "label": "人工修正不再校验日期格式",
       "detected": true,
       "exit_code": 1,
-      "passed": 365,
+      "passed": 366,
       "failed": 4,
       "triggered": [
         "人工修正拒绝非法日期 2026-11-13x {\"id\":5,\"title\":\"关于2027届校园招聘宣讲会的通知\",\"content\":\"招聘对象：2027届毕业生，专业包括计算机、电子信息等相关专业。\\n报名截止：2026年12月20日，请提交报名表至学院办公室。\\n联系人：张老师",
@@ -226,7 +226,7 @@
       "label": "新闻稿可加入待办 / 进入匹配",
       "detected": true,
       "exit_code": 1,
-      "passed": 368,
+      "passed": 369,
       "failed": 1,
       "triggered": [
         "新闻稿不出现在个性化匹配里 {\"user\":{\"id\":1,\"name\":\"测试研究生\",\"grade\":\"研一\",\"major\":\"计算机科学与技术\",\"student_no\":\"\",\"interests\":[\"竞赛\"]},\"counts\":{\"match\":0,\"maybe\":1,\"no\":2},\"it"
@@ -237,7 +237,7 @@
       "label": "检索结果不再按 top_k 截断",
       "detected": true,
       "exit_code": 1,
-      "passed": 367,
+      "passed": 368,
       "failed": 2,
       "triggered": [
         "检索按 top_k 截断（单元探针） top_k=1 -> 5 / top_k=3 -> 5",
@@ -249,7 +249,7 @@
       "label": "去重指纹失效（正文不参与）",
       "detected": true,
       "exit_code": 1,
-      "passed": 360,
+      "passed": 361,
       "failed": 9,
       "triggered": [
         "同标题不同正文不算重复（正文参与指纹） {\"detail\":\"该通知已存在（编号 1），无需重复录入\"}",
@@ -284,7 +284,7 @@
       "label": "倒排忽略依赖链（最晚开始时间晚于现实）",
       "detected": true,
       "exit_code": 1,
-      "passed": 368,
+      "passed": 369,
       "failed": 1,
       "triggered": [
         "倒排：最晚开始时间早于截止日 2026-11-20 / feasible=True"
@@ -295,7 +295,7 @@
       "label": "倒排不跳周末（工作日算成自然日）",
       "detected": true,
       "exit_code": 1,
-      "passed": 367,
+      "passed": 368,
       "failed": 2,
       "triggered": [
         "倒排：最晚开始时间早于截止日 2026-11-21 / feasible=True",
@@ -316,7 +316,7 @@
       "label": "倒排面板把算出来的日期说成原文日期",
       "detected": true,
       "exit_code": 1,
-      "passed": 368,
+      "passed": 369,
       "failed": 1,
       "triggered": [
         "倒排面板标注工期为估计值并给出假设说明 缺少工期估计声明"
@@ -327,7 +327,7 @@
       "label": "推荐位不再过滤已截止通知（过期通知挤占首屏）",
       "detected": true,
       "exit_code": 1,
-      "passed": 368,
+      "passed": 369,
       "failed": 1,
       "triggered": [
         "召回的跳过项按原因分桶统计 {'no_analysis': 0, 'not_actionable': 1, 'engaged': 0, 'expired': 0, 'vetoed': 1, 'duplicate': 1}"

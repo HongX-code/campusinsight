@@ -50,14 +50,19 @@ except ImportError:  # pragma: no cover
     print("[SKIP] 未安装 httpx，无法压测")
     raise SystemExit(0)
 
-# (方法, 路径, 请求体, 权重) —— 按首页真实调用分布挑：列表 + 推荐 + 日程 + 统计 + 问答
-ENDPOINTS = [
-    ("GET", "/api/notices?limit=6", None),
-    ("GET", "/api/users/1/recommendations", None),
-    ("GET", "/api/users/1/agenda", None),
-    ("GET", "/api/dashboard/stats", None),
-    ("POST", "/api/qa/ask", {"query": "国家奖学金什么时候截止，需要什么材料", "top_k": 3}),
-]
+# (方法, 路径, 请求体) —— 按首页真实调用分布挑：列表 + 推荐 + 日程 + 统计 + 问答。
+# 推荐与日程必须带一个**真实存在**的用户 id：早先这里把 id 写死成 1，
+# 在空库或换了演示数据的环境里整段 404，200 次请求报 80 个错误——那是数据
+# 问题，不是接口慢，却会把门禁判红。所以用户 id 现场解析，见 resolve_user()。
+def endpoints_for(user_id: int) -> list[tuple[str, str, dict | None]]:
+    return [
+        ("GET", "/api/notices?limit=6", None),
+        ("GET", f"/api/users/{user_id}/recommendations", None),
+        ("GET", f"/api/users/{user_id}/agenda", None),
+        ("GET", "/api/dashboard/stats", None),
+        ("POST", "/api/qa/ask", {"query": "国家奖学金什么时候截止，需要什么材料", "top_k": 3}),
+    ]
+
 CONCURRENCY = 8
 ROUNDS = 40          # 每个端点 40 次，5 个端点共 200 次
 WARMUP = 8
@@ -119,17 +124,58 @@ async def hammer(client: httpx.AsyncClient, base: str, method: str, path: str,
     return lat, errors
 
 
+async def resolve_user(client: httpx.AsyncClient, base: str) -> int | None:
+    """取一个真实存在的用户 id；空库返回 None（由调用方决定是否补样例）。"""
+    try:
+        r = await client.get(base + "/api/users")
+        if r.status_code == 200:
+            rows = r.json()
+            if isinstance(rows, dict):
+                rows = rows.get("items") or []
+            for row in rows or []:
+                if isinstance(row, dict) and row.get("id") is not None:
+                    return int(row["id"])
+    except Exception:                                                # noqa: BLE001
+        pass
+    return None
+
+
+def ensure_demo_data() -> str:
+    """空库时按项目自带样例补一次演示数据（幂等），否则压测全是 404。"""
+    try:
+        subprocess.run([sys.executable, "scripts/init_db.py"], cwd=str(ROOT),
+                       capture_output=True, timeout=180)
+        out = subprocess.run([sys.executable, "scripts/import_samples.py"], cwd=str(ROOT),
+                             capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=300)
+        tail = [ln for ln in (out.stdout or "").splitlines() if ln.strip()]
+        return tail[-1].strip() if tail else "已导入演示数据"
+    except Exception as exc:                                         # noqa: BLE001
+        return f"导入失败：{type(exc).__name__}"
+
+
 async def run(base: str) -> dict:
     sem = asyncio.Semaphore(CONCURRENCY)
     limits = httpx.Limits(max_connections=CONCURRENCY, max_keepalive_connections=CONCURRENCY)
     async with httpx.AsyncClient(timeout=20.0, limits=limits, trust_env=False) as client:
+        user_id = await resolve_user(client, base)
+        seeded = ""
+        if user_id is None:
+            seeded = ensure_demo_data()
+            user_id = await resolve_user(client, base)
+        if user_id is None:
+            return {"concurrency": CONCURRENCY, "rounds_per_endpoint": ROUNDS,
+                    "endpoints": [], "errors_total": -1,
+                    "error": "数据库没有用户：先 python scripts/init_db.py && python scripts/import_samples.py"}
+        endpoints = endpoints_for(user_id)
+
         # 预热：丢弃，只为把冷启动成本排除在稳态之外
-        for method, path, body in ENDPOINTS:
+        for method, path, body in endpoints:
             await hammer(client, base, method, path, body, WARMUP, sem)
 
         detail = []
         total_errors = 0
-        for method, path, body in ENDPOINTS:
+        for method, path, body in endpoints:
             lat, err = await hammer(client, base, method, path, body, ROUNDS, sem)
             total_errors += err
             detail.append({
@@ -142,10 +188,14 @@ async def run(base: str) -> dict:
                 "max_ms": round(max(lat), 1) if lat else 0.0,
             })
     return {"concurrency": CONCURRENCY, "rounds_per_endpoint": ROUNDS,
-            "endpoints": detail, "errors_total": total_errors}
+            "endpoints": detail, "errors_total": total_errors, "seeded": seeded}
 
 
 def summarize(res: dict) -> dict:
+    if not res["endpoints"]:
+        return {"concurrency": res["concurrency"], "requests": 0, "errors": -1,
+                "p50_ms": 0.0, "p95_ms": 0.0, "slowest": "—", "ok": False,
+                "error": res.get("error") or "没有可压测的端点"}
     all_p95 = [e["p95_ms"] for e in res["endpoints"]]
     all_p50 = [e["p50_ms"] for e in res["endpoints"]]
     requests = sum(e["n"] for e in res["endpoints"])
@@ -254,6 +304,15 @@ def main() -> int:
 
     s = summarize(res)
     s["elapsed_s"] = round(elapsed, 2)
+    if res.get("seeded"):
+        s["seeded"] = res["seeded"]
+
+    if s.get("error"):
+        if args.json:
+            print(json.dumps(s, ensure_ascii=False))
+        else:
+            print(f"[FAIL] {s['error']}")
+        return 1
 
     if args.write_doc:
         rel = write_doc(res, s)

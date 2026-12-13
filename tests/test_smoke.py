@@ -1789,6 +1789,15 @@ def main() -> int:
               and "--lan" in sh.read_text(encoding="utf-8"),
               f"bat={bat.exists()} sh={sh.exists()}")
 
+        # 压测曾经把用户 id 写死成 /api/users/1/…：换到空库或别的演示数据就整段
+        # 404，200 次请求报 80 个错误，门禁判红却不说明是数据问题。现在 id 现场解析，
+        # 这里守一条静态断言，防止哪天又写回去。
+        _lt = (root_dir / "scripts" / "loadtest.py").read_text(encoding="utf-8")
+        check("压测不写死用户 id",
+              "/api/users/1/" not in _lt and "def endpoints_for(" in _lt
+              and "def resolve_user(" in _lt,
+              "loadtest.py 应现场解析用户 id（endpoints_for + resolve_user）")
+
         # ---------------- 多端接入：静态资源与页面骨架 ----------------
         page = c.get("/")
         check("多端接入与冲突治理视图已挂载",

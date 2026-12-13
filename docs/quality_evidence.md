@@ -1,6 +1,6 @@
 # 高校智讯 · 质量证据报告
 
-> 现场采集时间：**2026-12-13 18:30:09**（Python 3.12）　|　数据来源：`docs/metrics.json`　|　复现：`python scripts/evidence.py --collect`
+> 现场采集时间：**2026-12-13 18:52:57**（Python 3.12）　|　数据来源：`docs/metrics.json`　|　复现：`python scripts/evidence.py --collect`
 
 本报告中的数字全部来自本次现场执行的退出码与标准输出，不引用历史结论；未验证事项在文末单独列出，不计入已验证范围。
 
@@ -8,7 +8,7 @@
 
 | 指标 | 现场结果 | 证据 |
 | --- | --- | --- |
-| 端到端自检 | 373 项通过 / 0 失败 | E1 |
+| 端到端自检 | 374 项通过 / 0 失败 | E1 |
 | 自检变异检出率 | 16/16 | E2 |
 | 构建门禁 | 13/13 阶段 | E3 |
 | 交付件体检 | 50 项 / 失败 0 / 跳过 0 | E4 |
@@ -21,10 +21,10 @@
 
 | 编号 | 证据 | 复现命令 | 退出码 | 关键结果 | 层级 |
 | --- | --- | --- | --- | --- | --- |
-| E1 | 端到端业务自检 | `python tests/test_smoke.py` | 0 | 373 项通过 / 0 失败 | L1 |
+| E1 | 端到端业务自检 | `python tests/test_smoke.py` | 0 | 374 项通过 / 0 失败 | L1 |
 | E2 | 自检变异检出率 | `python scripts/mutation_audit.py --json` | 0 | 16/16 组缺陷被检出 | L3 |
 | E2b | 端到端推荐质量 | `python scripts/eval_e2e.py --json` | 0 | 5 个画像 recall@5 0.920 / 过期 0 条 | L2 |
-| E2c | 接口并发时延 | `python scripts/loadtest.py --json --write-doc` | 0 | 200 次请求 p50 134.4ms / p95 343.9ms / 错误 0 | L2 |
+| E2c | 接口并发时延 | `python scripts/loadtest.py --json --write-doc` | 0 | 200 次请求 p50 137.9ms / p95 305.2ms / 错误 0 | L2 |
 | E3 | 构建与质量门禁 | `python scripts/ci_gate.py` | 0 | 13/13 阶段 | L1 |
 | E4 | 交付件口径体检 | `python scripts/codearts_tools.py verify --strict` | 0 | 50 项 / 失败 0 / 跳过 0 | L2 |
 | E5 | 提示词单一数据源 | `python scripts/codearts_tools.py split --check` | 0 | 11 份逐字一致 | L2 |
@@ -39,9 +39,9 @@
 
 | 项目 | 行数 / 数量 |
 | --- | --- |
-| Python（app + scripts + tests） | 21230 行 |
+| Python（app + scripts + tests） | 21298 行 |
 | 前端（HTML 648 / JS 2795 / CSS 1837） | 5280 行 |
-| 合计 | 26510 行 |
+| 合计 | 26578 行 |
 | 路由端点 | 53 个 |
 | Markdown 文档 | docs 下 21 份 + 根目录 README |
 | 界面截图 / 视图 | 24 张 / 9 个 |
