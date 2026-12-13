@@ -264,7 +264,7 @@ def build_rules(scale: dict, checks: dict) -> list[tuple]:
         num_rule(P, "标题端点数", " 行源码、", " 个路由端点", e),
         num_rule(P, "架构页端点数", "FastAPI ", " 个路由端点 · Pydantic 校验", e),
         num_rule(P, "工程表格端点数", 'SQLAlchemy 模型", "', ' 个路由端点"]', e),
-        num_rule(P, "工程页自检断言", "证明 ", " 项断言确实有效", n),
+        num_rule(P, "工程页自检断言", "自检变红：", " 项断言不是摆设", n),
         (P, "指标卡自检数", r'"\d+\s*/\s*\d+",\s*"端到端自检',
          lambda g, v=str(n): '"' + v + ' / ' + v + '", "端到端自检'),
         num_rule(P, "工程文档份数", '"', ' 份 Markdown"],', int(scale["docs_md"]) + 1),
@@ -275,7 +275,7 @@ def build_rules(scale: dict, checks: dict) -> list[tuple]:
         # 「组」或「组业务缺陷变异检出」这类语义后缀，绝不能用裸的 11/11。
         pair_rule(P, "指标卡变异组数", '"端到端自检", "', "/", " 组业务缺陷变异检出", md0, mx, width=1),
         num_rule(P, "工程表格变异组数", '"', ' 组变异全部检出"', mx, width=1),
-        num_rule(P, "工程页变异结论", '"', ' 组变异测试全部让自检变红', mx, width=1),
+        num_rule(P, "工程页变异结论", 'bullet(tf, "', " 组变异全部让自检变红", mx, width=1),
         num_rule(F, "代码生成规模", "项目现有约 ", " 行源码、", total_approx),
         num_rule(F, "代码生成端点", " 行源码、", " 个路由端点", e),
         num_rule(F, "问题修复自检", "补上回归用例，", " 项端到端自检脚本可一键复现", n),

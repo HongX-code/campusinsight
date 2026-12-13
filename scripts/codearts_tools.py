@@ -916,6 +916,35 @@ def cmd_verify(strict: bool = False) -> int:
                       f"{rows}（期望 16）· {chosen.name}（候选 {len(docx_paths)} 份）")
                 r.add("PASS" if "P0—P10" in joined else "FAIL", "DOCX 含 CodeArts 提示词口径",
                       ("已写入 · " if "P0—P10" in joined else "缺失 · ") + chosen.name)
+
+        # DOCX 里每个「数字 + 量词」都必须有出处：命中 docs/metrics.json 现场快照，
+        # 或命中申报材料/number_allowlist.json 里逐条注明了来源的固定结论。
+        # 这一项挂在门禁上，是因为手工核对过一次不算数——下一版改稿又会漂。
+        scan = PROJECT / "申报材料" / "scan_docx_numbers.py"
+        ledger = PROJECT / "申报材料" / "number_allowlist.json"
+        if not scan.exists():
+            r.add("SKIP", "DOCX 数字口径", "未找到 申报材料/scan_docx_numbers.py")
+        elif not ledger.exists():
+            r.add("SKIP", "DOCX 数字口径", "未找到 申报材料/number_allowlist.json")
+        else:
+            try:
+                proc = subprocess.run([sys.executable, str(scan), "--json"], cwd=str(PROJECT),
+                                      capture_output=True, text=True, encoding="utf-8",
+                                      errors="replace", timeout=300)
+                data = json.loads(proc.stdout or "{}")
+                counts = data.get("counts") or {}
+                pending = int(counts.get("CHECK", 0) or 0)
+                ok = proc.returncode == 0 and pending == 0
+                r.add("PASS" if ok else "FAIL", "DOCX 数字口径",
+                      f"{data.get('total', 0)} 处：现场快照 {counts.get('OK', 0)}"
+                      f" / 白名单 {counts.get('ALLOWED', 0)} / 待判断 {pending}")
+                if not ok and pending:
+                    for row in data.get("rows", []):
+                        if row.get("state") == "CHECK":
+                            r.add("FAIL", f"  待核 {row.get('where', '')}",
+                                  f"{row.get('token', '')} — {(row.get('ctx') or '')[:60]}")
+            except Exception as exc:  # noqa: BLE001 - 缺依赖/解析失败都只能 SKIP，不能静默当 PASS
+                r.add("SKIP", "DOCX 数字口径", f"运行失败：{type(exc).__name__}")
     except ImportError as exc:
         r.add("SKIP", "PPTX/PDF/DOCX 结构检查", f"缺依赖 {exc.name}，安装 python-pptx / pypdf / python-docx 后启用")
 

@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-13 17:35:54",
+  "generated_at": "2026-12-13 18:30:09",
   "python": "3.12",
   "source": "现场执行，见 evidence 数组的 command / exit_code",
   "scale": {
-    "python_lines": 21184,
+    "python_lines": 21230,
     "frontend_lines": 5280,
-    "total_lines": 26464,
-    "scripts_lines": 6953,
+    "total_lines": 26510,
+    "scripts_lines": 6999,
     "html_lines": 648,
     "js_lines": 2795,
     "css_lines": 1837,
@@ -27,18 +27,18 @@
     "e2e_expired": 0,
     "e2e_reach3": 1.0,
     "e2e_personas": 5,
-    "perf_p50_ms": 142.4,
-    "perf_p95_ms": 306.5,
+    "perf_p50_ms": 134.4,
+    "perf_p95_ms": 343.9,
     "perf_requests": 200,
     "perf_errors": 0,
     "gate_stages": 13,
     "gate_passed": 13,
-    "verify_items": 49,
+    "verify_items": 50,
     "verify_failed": 0,
     "verify_skipped": 0,
     "prompts": 11,
     "skeleton": 18,
-    "http_ok": 0,
+    "http_ok": 8,
     "http_total": 8
   },
   "evidence": [
@@ -74,7 +74,7 @@
       "name": "接口并发时延",
       "command": "python scripts/loadtest.py --json --write-doc",
       "exit_code": 0,
-      "key": "200 次请求 p50 142.4ms / p95 306.5ms / 错误 0",
+      "key": "200 次请求 p50 134.4ms / p95 343.9ms / 错误 0",
       "level": "L2",
       "note": "真实 uvicorn 进程 + 固定并发；只代表本机应用代码路径成本，云上并发容量另属边界项，不互相冒充"
     },
@@ -92,7 +92,7 @@
       "name": "交付件口径体检",
       "command": "python scripts/codearts_tools.py verify --strict",
       "exit_code": 0,
-      "key": "49 项 / 失败 0 / 跳过 0",
+      "key": "50 项 / 失败 0 / 跳过 0",
       "level": "L2",
       "note": "verify --strict：含旧值行级扫描、端点数硬核对；缺依赖导致的 SKIP 直接判失败"
     },
@@ -136,10 +136,10 @@
       "id": "E9",
       "name": "本地 HTTP 端点巡检",
       "command": "python run.py 后逐路径 HTTP GET",
-      "exit_code": -1,
-      "key": "服务未运行（离线可跳过）",
+      "exit_code": 0,
+      "key": "8/8 返回 200",
       "level": "L1",
-      "note": "/ 未连接；/api/health 未连接；/api/notices?size=5 未连接；/api/dashboard/stats 未连接；/api/users 未连接；/api/ai/status 未连接；/docs 未连接；/static/js/app.js 未连接"
+      "note": "/ 200；/api/health 200；/api/notices?size=5 200；/api/dashboard/stats 200；/api/users 200；/api/ai/status 200；/docs 200；/static/js/app.js 200"
     }
   ],
   "boundaries": [

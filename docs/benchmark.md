@@ -80,18 +80,18 @@ uvicorn 进程，用固定并发打稳态请求，量的是「一次请求多久
 | --- | --- |
 | 并发连接 | 8 |
 | 请求总数 | 200（每端点 40 次，另预热丢弃） |
-| 总耗时 | 5.45 s |
+| 总耗时 | 5.37 s |
 | 错误数 | 0 |
 | 最慢端点 | GET /api/users/1/recommendations |
-| 最慢端点 P95 | 306.5 ms |
+| 最慢端点 P95 | 343.9 ms |
 
 | 端点 | P50 (ms) | P95 (ms) | P99 (ms) | 错误 |
 | --- | --- | --- | --- | --- |
-| GET /api/notices?limit=6 | 103.1 | 137.5 | 146.2 | 0 |
-| GET /api/users/1/recommendations | 222.1 | 306.5 | 321.9 | 0 |
-| GET /api/users/1/agenda | 134.0 | 161.4 | 169.2 | 0 |
-| GET /api/dashboard/stats | 142.4 | 162.0 | 170.3 | 0 |
-| POST /api/qa/ask | 179.7 | 227.2 | 233.7 | 0 |
+| GET /api/notices?limit=6 | 91.6 | 112.3 | 124.1 | 0 |
+| GET /api/users/1/recommendations | 236.4 | 343.9 | 388.3 | 0 |
+| GET /api/users/1/agenda | 134.4 | 173.7 | 187.6 | 0 |
+| GET /api/dashboard/stats | 132.6 | 152.2 | 170.0 | 0 |
+| POST /api/qa/ask | 181.1 | 245.1 | 259.9 | 0 |
 
 > 口径：本机单机、单进程 uvicorn、SQLite、规则引擎，无 Redis / 反向代理 / TLS。
 > 它衡量应用代码路径的成本，**不是云上并发容量**——云上并发需在 ECS + RDS 规格下另压，

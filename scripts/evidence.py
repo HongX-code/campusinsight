@@ -183,6 +183,20 @@ def collect(verbose: bool = True) -> dict:
         "gate_stages": gate_stage_count(), "gate_passed": 0, "verify_items": 0, "verify_failed": 0, "verify_skipped": 0,
         "prompts": 0, "skeleton": 0, "http_ok": 0, "http_total": len(HTTP_PATHS),
     }
+    # 下面这几个键要等 verify / ci_gate / HTTP 巡检跑完才有真值，可 metrics.json
+    # 必须先落盘给它们读。若这里写 0，「交付件数字口径」体检会把 docx 里的
+    # 「373 项」「50 项」判成无出处（0 ≠ 373），体检当场报红——所以先沿用上一版
+    # 的真值，等本轮跑完再回写本次结果。真值缺失时宁可留 0，让它报红而不是蒙混。
+    if METRICS_JSON.exists():
+        try:
+            prev = json.loads(METRICS_JSON.read_text(encoding="utf-8")).get("checks", {})
+        except Exception:                                            # noqa: BLE001
+            prev = {}
+        for key in ("gate_passed", "verify_items", "verify_failed",
+                    "verify_skipped", "prompts", "skeleton", "http_ok"):
+            if prev.get(key):
+                checks[key] = prev[key]
+
     METRICS_JSON.write_text(json.dumps(snapshot(scale, checks), ensure_ascii=False, indent=2),
                             encoding="utf-8")
 
