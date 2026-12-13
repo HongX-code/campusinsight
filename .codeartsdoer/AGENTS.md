@@ -17,7 +17,7 @@
 2. **自检必须全绿才允许提交。** `python tests/test_smoke.py` 失败即停；
    新增功能必须同时新增断言，断言名不可重复（脚本尾部有 Counter 查重）。
 3. **变异审计是自检的证明，不是自检的替代。** `scripts/mutation_audit.py` 在临时副本里
-   注入真实业务缺陷，主工程只读；11 组缺陷必须全部让自检变红，基线不通过时检出率不采信。
+   注入真实业务缺陷，主工程只读；16 组缺陷必须全部让自检变红，基线不通过时检出率不采信。
 4. **增量列必须登记。** 新增数据库字段要写进 `app/database/connection.py` 的
    `_ensure_columns()`，否则老库启动即报 `no such column`。
 5. **日期运算只有一个入口。** 解析与比较统一走 `app/services/textutil.py` 的

@@ -960,6 +960,18 @@ textarea.input { height: auto; resize: vertical; line-height: 1.7; padding: 10px
   background: var(--surface-soft); border: 1px solid var(--border-light);
   color: var(--text-secondary); font-variant-numeric: tabular-nums;
 }
+/* 急办标签排在信号 chips 之前，用警示色区别于「内容/语义」这类中性信号。
+   只描边不填实底：它不是分数，是截止事实，不该和百分比抢视觉权重。 */
+.rsig-urgent {
+  background: rgba(215, 55, 45, .08); border-color: rgba(215, 55, 45, .38);
+  color: #b3261e; font-weight: 600;
+}
+@media (prefers-color-scheme: dark) {
+  .rsig-urgent {
+    background: rgba(255, 138, 128, .14); border-color: rgba(255, 138, 128, .42);
+    color: #ff8a80;
+  }
+}
 .reco-explain {
   margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border-light);
   display: flex; flex-direction: column; gap: 8px;

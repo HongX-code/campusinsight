@@ -716,7 +716,7 @@ def main() -> int:
         )
         from app.services.recommender import (                    # noqa: E402
             DIVERSITY_LAMBDA, FUSION_REFERENCE as _reco_fusion_ref,
-            MAX_PER_CATEGORY, explain, recommend,
+            MAX_PER_CATEGORY, URGENT_DAYS, URGENT_SLOTS, explain, recommend,
         )
 
         check("七因子权重归一为 1",
@@ -879,12 +879,37 @@ def main() -> int:
               f"first={_first['notice_id']} value={_first['value']} max={_max_val}")
         # 首位不是 fit 最高时，必须能在融合分上解释得通：它赢在内容以外的信号，
         # 而不是列表算错了。这条把「为什么排第一」钉在可核对的数字上。
+        # 例外：时效前置位（urgent_rank）本来就是「按截止日排到前面」，
+        # 它的 fusion 允许低于全局最高——但必须真的在 7 天内截止，
+        # 否则就成了用时效名义给任何一条开绿灯。
         _best_fit = max(reco["items"], key=lambda x: x["fit"])
+        _urgent_first = _first.get("urgent_rank")
         check("首位若内容拟合度不是最高，必须在融合分上确实更优",
               abs(_first["fit"] - _best_fit["fit"]) < 1e-9
-              or _first["fusion"] >= _best_fit["fusion"] - 1e-9,
+              or _first["fusion"] >= _best_fit["fusion"] - 1e-9
+              or bool(_urgent_first) and _first.get("deadline_urgent")
+              and 0 <= (_first.get("days_left") or -1) <= URGENT_DAYS,
               f"first_fit={_first['fit']} first_fusion={_first['fusion']} "
-              f"best_fit={_best_fit['fit']} best_fusion={_best_fit['fusion']}")
+              f"best_fit={_best_fit['fit']} best_fusion={_best_fit['fusion']} "
+              f"urgent_rank={_urgent_first} days_left={_first.get('days_left')}")
+        # 前置位只能是「真正在 7 天内截止」的那几条，且不能超过配给名额。
+        _urged = [x for x in reco["items"] if x.get("urgent_rank")]
+        check("时效前置位只放 7 天内截止的通知且不超过配给名额",
+              len(_urged) <= URGENT_SLOTS
+              and all(x.get("deadline_urgent") and 0 <= (x.get("days_left") or -1) <= URGENT_DAYS
+                      for x in _urged),
+              f"urged={[(x['notice_id'], x.get('days_left')) for x in _urged]}")
+        # 前置位必须占据列表最前面连续的若干条，不能散落在中间——
+        # 散落等于「时效优先」只影响打分不影响顺序，用户看不到。
+        _n_urg = len(_urged)
+        check("时效前置位占据列表最前面的连续位置",
+              all(reco["items"][i].get("urgent_rank") for i in range(_n_urg)),
+              f"head={[x['notice_id'] for x in reco['items'][:_n_urg]]} "
+              f"ranks={[x.get('urgent_rank') for x in reco['items'][:_n_urg]]}")
+        # 名额内的排序依据是截止日，最近的在最前。
+        check("时效前置位按截止日由近到远",
+              [x["days_left"] for x in _urged] == sorted(x["days_left"] for x in _urged),
+              f"days={[x['days_left'] for x in _urged]}")
         check("多样性系数在 0~1 之间",
               0 < DIVERSITY_LAMBDA < 1, str(DIVERSITY_LAMBDA))
         check("模型说明返回七因子与三段式流程",
@@ -998,6 +1023,26 @@ def main() -> int:
               and all(0.0 <= float(i["signals"]["content"]) <= 1.0 for i in _sig_items)
               and all("fusion" in i for i in _sig_items),
               f"items={len(_sig_items)} 首条信号={( _sig_items[0].get('signals') if _sig_items else None)}")
+
+        # 测量口径回归：live_metrics.py 与接口必须给同一组数。
+        # 这个脚本曾经自己拼 analysis 字典、把 major_requirement 写成 major_limit，
+        # 于是硬冲突一条也判不出来（vetoed 恒 0），实测「召回 11 条」而接口只有 5 条
+        # ——申报材料是照那个数写的。测量脚本比被测代码更容易错，且错了没人报红。
+        import importlib.util as _ilu
+        _lm_spec = _ilu.spec_from_file_location("_live_metrics", ROOT / "scripts" / "live_metrics.py")
+        _lm = _ilu.module_from_spec(_lm_spec)
+        _lm_spec.loader.exec_module(_lm)  # type: ignore[union-attr]
+        _lm_session = SessionLocal()
+        try:
+            _lm_batch, _ = _lm.build_batch(_lm_session)
+        finally:
+            _lm_session.close()
+        _lm_has_req = all(("grade_requirement" in (r.get("analysis") or {}))
+                          or r.get("analysis") is None for r in _lm_batch)
+        check("实测脚本拼出的 analysis 与接口同键（含硬冲突要求字段）",
+              _lm_has_req
+              and not any("major_limit" in (r.get("analysis") or {}) for r in _lm_batch),
+              f"keys={sorted(set().union(*[set((r.get('analysis') or {}).keys()) for r in _lm_batch]))[:12]}")
 
         from app.services.persona import BASE_WEIGHTS as _pbase, adapt_weights as _padapt
         from app.services.persona import build_persona as _pbuild
@@ -2001,6 +2046,27 @@ def main() -> int:
         check("query token 通道可用（供 downloadFile 场景）",
               c.get(f"/api/mobile/bootstrap?token={tok2}").status_code == 200,
               "query 票据未生效")
+        # 小程序首屏只放 5 条，且必须和 Web 端同一个时效口径：
+        # 7 天内截止的必办通知排在前面，否则一条「今天截止」会被内容更契合、
+        # 但下个月才截止的通知挤出首屏，而首屏之外还要多点一次才看得到。
+        _bm = bj.get("matched") or []
+        check("首屏推荐不超过 5 条且带时效字段",
+              len(_bm) <= 5
+              and all("days_left" in x and "deadline_urgent" in x for x in _bm),
+              f"n={len(_bm)} keys={[sorted(x) for x in _bm[:2]]}")
+        check("首屏推荐的急办标记与剩余天数自洽",
+              all(bool(x["deadline_urgent"])
+                  == (x["days_left"] is not None and 0 <= x["days_left"] <= 7)
+                  for x in _bm),
+              str([(x.get("days_left"), x.get("deadline_urgent")) for x in _bm]))
+        _bm_urg = [bool(x["deadline_urgent"]) for x in _bm]
+        check("首屏推荐把急办通知排在非急办之前",
+              _bm_urg == sorted(_bm_urg, reverse=True),
+              str([(x.get("days_left"), x.get("deadline_urgent")) for x in _bm]))
+        # 只截断不排序是这次修掉的真实缺陷：入库顺序靠后的急办通知会被丢掉。
+        _bm_days = [x["days_left"] for x in _bm if x["deadline_urgent"]]
+        check("首屏推荐内急办条目按截止日由近到远",
+              _bm_days == sorted(_bm_days), str(_bm_days))
 
         # ---------------- 办理清单 ----------------
         chk = c.get("/api/notices/1/checklist")
@@ -2393,7 +2459,7 @@ def main() -> int:
     # 留痕目录位于作品工程之外（与工程同级的「11_CodeArts使用记录/」），
     # 向上逐级查找而不是写死 ROOT.parent.parent：变异审计会把工程单独复制到
     # 临时目录，此时外部留痕不在副本里，这几条「证据体检」应跳过而非判失败——
-    # 它们检查的是工程外的实证文件，不属于 11 组业务缺陷的检出对象。
+    # 它们检查的是工程外的实证文件，不属于 16 组业务缺陷的检出对象。
     submit = next((p / "11_CodeArts使用记录" for p in (ROOT, *ROOT.parents)
                    if (p / "11_CodeArts使用记录").is_dir()), None)
     if submit is not None:
@@ -2422,6 +2488,31 @@ def main() -> int:
               len(deploy_shots) >= 3
               and any("公网首页" in p.name for p in deploy_shots),
               f"归档截图：{[p.name for p in deploy_shots]}")
+
+    # ---------------- 端到端任务成功率（不是字段 F1，是「首页那五条对不对」） ----------------
+    # 字段级 F1 证明抽得准，证明不了「学生打开首页看到的东西有用」。这一组直接跑
+    # scripts/eval_e2e.py 的同一套金标准：五类学生画像 × 24 份通知，看 top-5 里
+    # 有几条是他真该干的活、有没有把已截止的推出来。断言放在这里而不是只留脚本，
+    # 是因为「推荐质量退化」不会让任何字段指标变红——排序权重改一下，日期照样抽对。
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import eval_e2e  # noqa: E402
+
+    _e2e = eval_e2e.evaluate()
+    _avg_recall = sum(x["recall5"] for x in _e2e) / len(_e2e)
+    check("端到端推荐 recall@5 不低于 0.85",
+          _avg_recall >= 0.85,
+          "；".join(f"{x['persona']}={x['recall5']:.2f}" for x in _e2e))
+    check("端到端推荐不含已截止通知",
+          all(not x["expired"] for x in _e2e),
+          "；".join(f"{x['persona']}:{x['expired']}" for x in _e2e if x["expired"]))
+    check("端到端推荐无误推不适格画像",
+          all(not x["wrong"] for x in _e2e),
+          "；".join(f"{x['persona']} 误推 {x['wrong']}" for x in _e2e if x["wrong"]))
+    # 金标准自身也要防漂移：把无法自动核定的条件当不适格，等于要求系统猜学生成绩单，
+    # 那是拿假数字骗人。这条断言锁住「待确认」必须被标记而不是被判错。
+    check("金标准把不可核定条件计为待确认而非误推",
+          all(not (set(x["unverifiable"]) & set(x["wrong"])) for x in _e2e),
+          "待确认条目被计入误推")
 
     # 断言名唯一性必须在收尾处判断：开头时 CHECK_NAMES 还是空的，会恒真。
     dup = [n for n, c in Counter(CHECK_NAMES).items() if c > 1]

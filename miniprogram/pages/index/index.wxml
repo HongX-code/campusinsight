@@ -89,6 +89,7 @@
     >
       <view class="card-title ellipsis-2">{{item.title}}</view>
       <view class="row match-row">
+        <text wx:if="{{item.urgent}}" class="tag tag-danger">{{item.urgentText}}</text>
         <text class="tag tag-accent">{{item.score}}分匹配</text>
         <text class="tag tag-gray">{{item.category}}</text>
         <text wx:if="{{item.deadline}}" class="agenda-date">{{item.deadline}}</text>

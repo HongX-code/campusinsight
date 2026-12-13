@@ -402,6 +402,7 @@ C1—C11 校验结果，全程不写入数据库。
   "items": [
     { "notice_id": 42, "score": 94, "rank_index": 41, "fit": 0.9569, "category": "科研项目",
       "fusion": 0.7312, "explore": 0.0, "value": 0.7312, "top_signal": "behavior",
+      "deadline_urgent": true, "days_left": 0, "urgent_rank": 1,
       "signals": { "content": 0.95, "semantic": 0.46, "cosine": 0.139,
                    "behavior": 0.97, "browse": 0.32, "peer": 0.0, "popular": 0.0 },
       "why": "你加入过「科研项目」方向的待办，这条同属一类",
@@ -418,13 +419,14 @@ C1—C11 校验结果，全程不写入数据库。
     "skipped": { "no_analysis": 0, "not_actionable": 23, "engaged": 3, "expired": 35,
                  "vetoed": 6, "duplicate": 2 },
     "cold_start": "…", "weights": { "target": 0.28, "…": "…" },
-    "algorithm": "fusion-v2", "explore_bonus": 0.035,
+    "algorithm": "fusion-v3", "explore_bonus": 0.035,
+    "urgent_days": 7, "urgent_slots": 3,
     "weights_adaptive": true,
     "fusion_weights": { "content": 0.4192, "semantic": 0.2045, "behavior": 0.18,
                         "browse": 0.1125, "peer": 0.0552, "popular": 0.0286 },
     "signals": { "engaged": 4, "browse": 2, "co_engaged": 0, "popular": 0,
                  "semantic_centroid_terms": ["科研项目", "信息管理与信息系统"],
-                 "explored": ["志愿服务"] }
+                 "explored": ["志愿服务"], "urgent": 2 }
   },
   "persona": {
     "stage": "behavior", "stage_label": "行为驱动",
@@ -685,7 +687,8 @@ AI 精排（`services/rerank.py`）只在**前 8 条候选**上调整顺序并�
     { "notice_id": 1, "title": "…", "category": "学科竞赛",
       "deadline": "2026-11-20", "days_left": 15, "deadline_kind": "报名截止" }
   ],
-  "matched": [ { "notice": { "id": 1, "title": "…" }, "level": "match", "score": 82, "reasons": [] } ],
+  "matched": [ { "notice": { "id": 1, "title": "…" }, "level": "match", "score": 82,
+                 "days_left": 0, "deadline_urgent": true, "reasons": [] } ],
   "push_ready": false,
   "server_time": "2026-11-24T21:30:00"
 }
@@ -693,6 +696,11 @@ AI 精排（`services/rerank.py`）只在**前 8 条候选**上调整顺序并�
 
 设计理由是**弱网**：串行五六次请求很容易把首屏拖过 3 秒，
 打包成一个响应后列表上限仍然是 5 条，体积不会因为「聚合」而变大。
+
+`matched` 的两条约束与 Web 端推荐保持同一口径：一是只在**全量适格通知排完序之后**
+才截断到 5 条（先收 5 条再排序会让入库顺序靠后的急办通知永远进不了首屏）；
+二是 7 天内截止的条目排前面、名额内按 `days_left` 由近到远，且 `deadline_urgent`
+必须与 `days_left` 自洽（`0 <= days_left <= 7`），前端不再自行算天数。
 
 ### 10.4 办理清单
 

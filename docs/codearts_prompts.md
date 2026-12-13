@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | 目标 | 把赛题「下载并使用 CodeArts」从一句要求，拆成**可执行、可留痕、可复核**的工程动作 | §3 的 P0—P10、§4.2 的 Day 1—Day 7 排期 |
 | 方法 | **双闭环 · 三层证据**：开发过程与证据采集同步推进，任何结论都能追到提示词、命令与截图 | 下方方法论框架、§5 留痕方案 |
-| 资产 | 1 份主文档、11 份独立提示词、5 类留痕模板 + 1 份填写示范、1 个单页作战台、5 个工具子命令、11 阶段门禁 | §4.5、§9.1 |
+| 资产 | 1 份主文档、11 份独立提示词、5 类留痕模板 + 1 份填写示范、1 个单页作战台、5 个工具子命令、13 阶段门禁 | §4.5、§9.1 |
 | 可用性 | 环境体检、一键开工骨架、索引自检、交付件体检、构建门禁全部可本地一键运行，且幂等不覆盖已填内容 | §1.0、§1.1、§7 |
 | 边界 | 方案与工具**不等于**已实操证据；状态未补齐前一律标 ⏳，不提前改成 ✅ | §9.3 |
 
@@ -51,7 +51,7 @@
 | 任务级提示词 | `codearts/prompts/P00—P10` | `split` / `split --check` 保证单一数据源 | ✅ 已就绪 |
 | 逐日排期与短卡片 | 主文档 §4.2—§4.4、作战台时间轴 | 按 Day 选提示词 | ✅ 已就绪 |
 | 留痕骨架 | `11_CodeArts使用记录/`（18 个文件） | `bootstrap` / `bootstrap --check` | ✅ 骨架已生成，内容待填 |
-| 构建与质量门禁 | `scripts/ci_gate.py` | 11 阶段，失败即停 | ✅ 已就绪 |
+| 构建与质量门禁 | `scripts/ci_gate.py` | 13 阶段，失败即停 | ✅ 已就绪 |
 | 交付件口径体检 | 同脚本 `verify` | 行数／份数／页数／字数／旧值／资产 | ✅ 已就绪 |
 | 真实会话与七类截图 | `11_CodeArts使用记录/01—06` | — | ⏳ 待团队实操 |
 | 云资源开通与部署 | `05_云资源与部署/` | P6 / P7 | ⏳ 待资源到位 |
@@ -195,7 +195,7 @@ scripts/ci_gate.py
 - 目录：app/routers（5 个路由模块，全站 53 个端点）、app/services（解析/采集/匹配/问答/校验）、
   app/database（模型与连接）、app/static、app/templates、scripts（评测/实测/截图/回灌）、
   tests（test_smoke.py）、data（标注集与真实快照）、docs（16 份 Markdown）、config/sources.json。<!-- 说明性引用 -->
-- 规模：约 25500 行源码（Python 20200 + 前端 5257）；tests/test_smoke.py 当前 361 项断言全通过。
+- 规模：约 26500 行源码（Python 21200 + 前端 5280）；tests/test_smoke.py 当前 373 项断言全通过。
 - 语料：42 份武汉理工大学公开通知真实快照、7 个栏目；24 份开发集 + 8 份留出集逐字段标注；合计 74 份。
 - 可信 AI 口径固定为「四层保护 + 规则校验（C1—C11）」；结构化字段契约 14 类；
   人工审核三态（通过 / 修正字段 / 驳回重解析）；匹配结论只输出三档，分数是「规则加权匹配度（非录取概率）」。
@@ -207,7 +207,7 @@ scripts/ci_gate.py
 - 开发体系：docs/codearts_prompts.md v1.1 定义「双闭环 · 三层证据」；codearts/ 下 11 份独立提示词、
   5 类留痕模板、1 份填写示范与单页实操作战台均为方案资产，不是实操证据；
   scripts/codearts_tools.py 提供 doctor / bootstrap / split / index / verify / all，
-  ci_gate.py 是 11 阶段门禁（第 1 阶段为环境体检）；11_CodeArts使用记录/ 是 bootstrap
+  ci_gate.py 是 13 阶段门禁（第 1 阶段为环境体检）；11_CodeArts使用记录/ 是 bootstrap
   生成的 18 个空模板骨架，同样不是证据。
 - 运行环境：本机 python 指向未装依赖的 3.13，正确前缀是 py -3.12（或激活 venv 后的 python）；
   文档里的 python 均为代称。换机先跑 doctor，不要因为用错解释器就建议改动依赖清单。
@@ -247,7 +247,7 @@ scripts/ci_gate.py
 - docs/codearts_prompts.md 是提示词与逐日排期的唯一主文档；codearts/prompts/ 下 11 份
   独立提示词由 scripts/codearts_tools.py split 自动拆出，禁止手改拆分结果。
 - 开工先跑 doctor（环境）与 bootstrap（提交目录骨架）；改动提示词正文后跑 split，
-  提交前跑 split --check、verify 与 11 阶段 ci_gate.py，或一条 all 跑完只读自检。
+  提交前跑 split --check、verify 与 13 阶段 ci_gate.py，或一条 all 跑完只读自检。
 - 代码库索引可能滞后，提问前跑 python scripts/codearts_tools.py index；缺文件时提醒我
   先在客户端全量重建索引，不要凭猜测回答。codearts/templates/ 下均为空白模板，
   不得当作已完成的实操证据。
@@ -377,7 +377,7 @@ python scripts/evaluate.py --set holdout    # 留出集五项指标不得退化
 5. 异常处理是否会把内部堆栈/密钥泄漏给前端；
 6. 与 docs/api.md 声明不一致的请求参数或返回字段。
 
-输出表格：严重度 / 文件:行号 / 问题 / 影响 / 建议改法 / 是否影响现有 361 项自检。
+输出表格：严重度 / 文件:行号 / 问题 / 影响 / 建议改法 / 是否影响现有 373 项自检。
 按「会导致线上 500 或数据不一致」优先排序，最多列 10 条；
 纯风格问题（命名、空行、引号）单独放一节，不要混进前 10 条。不要修改任何文件。
 ```
@@ -397,7 +397,7 @@ python scripts/evaluate.py --set holdout    # 留出集五项指标不得退化
 
 约束：
 - 工程是单 FastAPI 进程 + 原生前端，无前端构建步骤；Python 3.12；依赖见 requirements.txt；
-- 门禁必须依次执行：依赖安装 → 语法编译（compileall）→ 361 项自检 → 开发集评测 → 留出集评测
+- 门禁必须依次执行：依赖安装 → 语法编译（compileall）→ 373 项自检 → 开发集评测 → 留出集评测
   → 真实集审计 → 前端 JS 语法检查 → 交付件口径一致性检查；
 - 任一环节失败即中止，并输出可读的失败摘要，不要吞掉退出码；
 - 不要引入 Docker 镜像构建、K8s 编排或新测试框架；不要把本地 SQLite 数据库文件打进产物；
@@ -491,7 +491,7 @@ app/services/llm_client.py、.env.example、docs/deployment.md。
 以及它们生成的 PPTX / PDF / DOCX 中所写的数字与状态。
 
 必须一致的口径（以代码与 docs/benchmark.md 为准）：
-- 53 个路由端点、361 项自检、约 25500 行源码（Python 20200 + 前端 5257）、9 个视图、24 张截图；
+- 53 个路由端点、373 项自检、约 26500 行源码（Python 21200 + 前端 5280）、9 个视图、24 张截图；
 - 42 份真实快照 / 74 份语料 / 24+8 双集标注 / 24 页 PPT / 16 行表格 DOCX / 16 份 docs Markdown + 根 README（合计 17 份）；
 - 单条解析中位数 1.86 ms、P95 7.21 ms、100 条 0.202 s、495.5 条/秒；
 - 「四层保护 + 规则校验（C1—C11）」、可信 AI、Arctic Glass、非录取概率的匹配度表述；
@@ -684,7 +684,7 @@ P1—P10 的完整正文较长，在会话里追问、或客户端上下文吃�
 | --- | --- |
 | P0 | 「按 `.codeartsdoer/AGENTS.md` 的工程约束回答；先出方案再改码，末尾给验收命令，未验证的云资源一律写『代码就绪，待开通验证』。」 |
 | P1 | 「独立复核三份设计文档的符合度，标出矩阵里站不住的 ✅，只报不改，每条给文件与验证命令。」 |
-| P2 | 「从现象出发定位这个 500 的调用链与抛异常行号，先别改码；说明为什么 361 项自检没抓到。」 |
+| P2 | 「从现象出发定位这个 500 的调用链与抛异常行号，先别改码；说明为什么 373 项自检没抓到。」 |
 | P3 | 「为接口层与界面层补边界用例，先给用例矩阵，确认后写进 `test_smoke.py`，不引入 pytest。」 |
 | P4 | 「静态体检 `app/`，最多列 10 条会导致 500 或数据不一致的问题，风格问题单列，不改文件。」 |
 | P5 | 「生成单 FastAPI 进程的构建门禁阶段表：编译→自检→双集→真实集→JS 语法→交付件，任一步失败即中止。」 |
@@ -705,7 +705,7 @@ P1—P10 的完整正文较长，在会话里追问、或客户端上下文吃�
 | 一键开工骨架 | `python scripts/codearts_tools.py bootstrap` | 生成 `11_CodeArts使用记录/` 的 18 个文件；`--check` 核对完整性，幂等不覆盖 |
 | 索引自检 | `python scripts/codearts_tools.py index` | 一键查出代码库索引缺了哪些 Python 文件（§1.1） |
 | 交付件体检 | `python scripts/codearts_tools.py verify` | 一键校验行数、份数、页数、字数、旧值、资产与骨架完整性（§7） |
-| 流水线门禁 | `python scripts/ci_gate.py` | P5 的可执行实体，**11 阶段**（含环境体检）、失败即停、不吞退出码 |
+| 流水线门禁 | `python scripts/ci_gate.py` | P5 的可执行实体，**13 阶段**（含环境体检）、失败即停、不吞退出码 |
 | 拆分与一致性 | `python scripts/codearts_tools.py split --check` | 检查独立提示词文件与主文档是否仍然一致 |
 | PDF 导出与校验 | `python ../../申报材料/export_pdf.py` | 临时文件 → 页数校验 → 原子覆盖，规避 `SaveAs` 覆盖静默失败 |
 
@@ -940,7 +940,7 @@ python scripts/codearts_tools.py verify
 │   │   └── templates/                        # 5 类留痕模板 + 1 份填写示范
 │   └── scripts/
 │       ├── codearts_tools.py                 # doctor / bootstrap / split / index / verify / all
-│       └── ci_gate.py                        # 11 阶段构建与质量门禁
+│       └── ci_gate.py                        # 13 阶段构建与质量门禁
 └── 申报材料/                                 # 与「作品文件」同级，相对工程根为 ../../申报材料/
     ├── build_ppt.py / fill_form.py / export_pdf.py
     └── 三件交付件：PPTX / PDF / DOCX
@@ -975,7 +975,7 @@ python scripts/codearts_tools.py verify
 | --- | --- |
 | 提示词集 P0—P10、B0 / A0—A10 与逐日排期 | CodeArts 客户端真实会话与导出 |
 | 工程级常驻约束 `AGENTS.md` | 七类带日期的过程截图 |
-| 留痕模板 + 填写示范、索引自检、交付件体检、11 阶段门禁 | 采纳说明 / 排错记录 / 开发日志的真实填写 |
+| 留痕模板 + 填写示范、索引自检、交付件体检、13 阶段门禁 | 采纳说明 / 排错记录 / 开发日志的真实填写 |
 | 环境体检 `doctor`、提交目录骨架 `bootstrap`、单页实操作战台 | 七类截图与会话导出对应的真实内容 |
 | 文档、PPT、表单口径同步 | 华为云 RDS / Redis / MaaS 开通与连通截图 |
 | — | 云端部署、并发压测、真人计时实验、演示视频录制 |

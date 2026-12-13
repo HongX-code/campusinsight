@@ -1493,6 +1493,17 @@ async function loadRecommendations(u) {
       ].filter(([, v]) => Number(v) >= 0.05)
         .map(([k, v]) => `<span class="rsig">${k} ${Math.round(Number(v) * 100)}%</span>`)
         .join("");
+      /* 急办标签：days_left 为 0 时说「今天截止」而不是「还剩 0 天」——
+         后者读起来像过期了。urgent_rank 有值说明这条是被时效前置抬到前面的，
+         标注出来，否则用户会疑惑「为什么它内容契合不如下面那条却排第一」。 */
+      const dl = r.days_left;
+      const urg = r.deadline_urgent
+        ? `<span class="rsig rsig-urgent" title="${esc(
+            r.urgent_rank ? `按截止日排进前 ${r.urgent_rank} 位，时效优先于综合推荐指数` : "7 天内截止"
+          )}">${
+            dl === 0 ? "今天截止" : `剩 ${dl} 天`
+          }</span>`
+        : "";
       return `<div class="reco-card" role="button" tabindex="0" data-open-notice="${r.notice_id}" onclick="openNotice(${r.notice_id})">
         <div class="reco-rank">${i + 1}</div>
         <div class="reco-body">
@@ -1502,7 +1513,7 @@ async function loadRecommendations(u) {
             <span class="score" title="综合推荐指数：把内容契合、语义相近、历史偏好、浏览偏好、同学行为、全站热度六路信号加权后换算成百分制，列表自上而下依次不升">${rank} 分<i class="score-sub" title="只看内容与资格条件的契合分，不含其它五路信号，所以通常会高于综合分">内容契合 ${fitScore}</i></span>
           </div>
           <div class="reco-why">${esc(r.why || "")}</div>
-          ${chips ? `<div class="reco-sigs">${chips}</div>` : ""}
+          ${urg || chips ? `<div class="reco-sigs">${urg}${chips}</div>` : ""}
         </div>
       </div>`;
     }).join("");

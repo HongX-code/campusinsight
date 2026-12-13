@@ -836,8 +836,16 @@ def cmd_verify(strict: bool = False) -> int:
         material = PROJECT / "申报材料"
 
         def rank(pattern: str, prefer: tuple[str, ...], avoid: tuple[str, ...]):
-            """按「非初赛阶段 → 正式模板/作品名 → 修改时间」排序候选交付件。"""
-            candidates = [p for p in material.glob(pattern) if p.is_file()]
+            """按「非初赛阶段 → 正式模板/作品名 → 修改时间」排序候选交付件。
+
+            必须先剔除备份件：patch_form.py 每次都留 `.bak.docx`，它同样命中
+            `*作品信息收集表*.docx`，一旦排序靠前就会被当成交付件体检。
+            体检的是备份而不是正式件，「通过」就变成了假通过。
+            """
+            candidates = [p for p in material.glob(pattern)
+                          if p.is_file()
+                          and ".bak" not in p.name
+                          and not p.name.startswith("~$")]
             candidates.sort(
                 key=lambda p: (
                     0 if any(x in p.name for x in avoid) else 1,

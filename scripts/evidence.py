@@ -38,7 +38,10 @@ BOUNDARIES = [
     # 但三件套本身仍未开通：运行态是 SQLite + 规则引擎，不能写成「全栈已上云」。
     "华为云 RDS for MySQL / DCS for Redis / MaaS 的真实开通与连通（当前仅 ECS/EIP/VPC 已部署，"
     "运行态为 SQLite + 规则引擎；Terraform 定义与代码适配已就绪但实测待补）",
-    "域名访问与公网并发压测结果（ECS 公网 IP 访问已验证，域名与压测未做）",
+    # 本机单进程压测已补（scripts/loadtest.py，真实 uvicorn 进程 + 固定并发），
+    # 因此边界收窄为「域名 + 云上规格下的并发容量」——本机数字不能冒充云上容量。
+    "域名访问与云上并发容量（本机单进程压测已做，见 docs/benchmark.md 第 6 节；"
+    "ECS 公网 IP 访问已验证；域名、云上 RDS 规格下的并发上限未做）",
     # 真实排错链路已归档到 11_CodeArts使用记录/（auto-deploy 技能驱动 + 人工排错，
     # 有原始报告与截图），但客户端逐句会话导出与七类编号截图仍缺。
     "CodeArts 客户端会话导出与七类编号过程截图"
@@ -136,10 +139,47 @@ def collect(verbose: bool = True) -> dict:
     else:
         say("[3/6] 变异测试：基线自检未通过，本次检出率不采信")
 
+    # 端到端推荐质量：字段级 F1 只说明「抽得准」，说明不了「学生首屏有没有用」。
+    # 这一项单独采集，写进快照与证据表，材料里引用时不用再手抄小数。
+    e2e = run(["scripts/eval_e2e.py", "--json"])
+    try:
+        edata = json.loads(e2e["stdout"].strip().splitlines()[-1])
+    except Exception:                                                # noqa: BLE001
+        edata = {"avg_recall5": 0, "avg_precision5": 0, "expired_total": -1,
+                 "avg_reach3": None, "personas": 0, "ok": False}
+    if e2e["exit_code"] == 0 and edata.get("expired_total") == 0:
+        say(f"[3/6] 端到端推荐：{edata['personas']} 个画像，平均 recall@5 "
+            f"{edata['avg_recall5']:.3f} / precision@5 {edata['avg_precision5']:.3f}，"
+            f"过期推荐 {edata['expired_total']} 条")
+    else:
+        say("[3/6] 端到端推荐：未达基线，本次不采信")
+
+    # 接口时延：能跑 ≠ 快。另起真实 uvicorn 进程打固定并发，量「一次请求多久回来」，
+    # 并顺手把结果写进 docs/benchmark.md 第 6 节——性能数字只许脚本写，不许手抄。
+    perf = run(["scripts/loadtest.py", "--json", "--write-doc"])
+    try:
+        pdata = json.loads(perf["stdout"].strip().splitlines()[-1])
+    except Exception:                                                # noqa: BLE001
+        pdata = {"p50_ms": 0, "p95_ms": 0, "requests": 0, "errors": -1,
+                 "slowest": "", "ok": False}
+    if perf["exit_code"] == 0 and pdata.get("ok"):
+        say(f"[3/6] 接口时延：{pdata['requests']} 次请求 p50 {pdata['p50_ms']}ms / "
+            f"p95 {pdata['p95_ms']}ms，错误 {pdata['errors']} 次")
+    else:
+        say("[3/6] 接口时延：未达基线，本次不采信")
+
     checks = {
-        "smoke_passed": passed, "smoke_failed": failed,
-        "mutation_detected": m_detected, "mutation_total": m_total,
+        "smoke_passed": passed, "smoke_failed": failed,        "mutation_detected": m_detected, "mutation_total": m_total,
         "mutation_baseline_ok": m_baseline_ok,
+        "e2e_recall5": edata.get("avg_recall5", 0),
+        "e2e_precision5": edata.get("avg_precision5", 0),
+        "e2e_expired": edata.get("expired_total", 0),
+        "e2e_reach3": edata.get("avg_reach3"),
+        "e2e_personas": edata.get("personas", 0),
+        "perf_p50_ms": pdata.get("p50_ms", 0),
+        "perf_p95_ms": pdata.get("p95_ms", 0),
+        "perf_requests": pdata.get("requests", 0),
+        "perf_errors": pdata.get("errors", -1),
         "gate_stages": gate_stage_count(), "gate_passed": 0, "verify_items": 0, "verify_failed": 0, "verify_skipped": 0,
         "prompts": 0, "skeleton": 0, "http_ok": 0, "http_total": len(HTTP_PATHS),
     }
@@ -190,8 +230,19 @@ def collect(verbose: bool = True) -> dict:
            (f"{m_detected}/{m_total} 组缺陷被检出" if m_baseline_ok
             else f"基线未通过，{m_detected}/{m_total} 不采信"), "L3",
            "临时副本注入真实业务缺陷，主工程只读；基线失败时不采信检出率"),
-        ev("E3", "构建与质量门禁", gate,
-           first_match(r"\d+/\d+\s*阶段[^\n]*", gate["stdout"],
+        ev("E2b", "端到端推荐质量", e2e,
+           (f"{edata.get('personas', 0)} 个画像 recall@5 "
+            f"{edata.get('avg_recall5', 0):.3f} / 过期 {edata.get('expired_total', -1)} 条"
+            if e2e["exit_code"] == 0 else "未达基线，不采信"), "L2",
+           "离线静态样本，金标准只认原文可核实的身份/年级/时效；"
+           "「专业前 10%」这类无法核定的条件单列 unverifiable，不算误推"),
+        ev("E2c", "接口并发时延", perf,
+           (f"{pdata.get('requests', 0)} 次请求 p50 {pdata.get('p50_ms', 0)}ms / "
+            f"p95 {pdata.get('p95_ms', 0)}ms / 错误 {pdata.get('errors', -1)}"
+            if perf["exit_code"] == 0 else "未达基线，不采信"), "L2",
+           "真实 uvicorn 进程 + 固定并发；只代表本机应用代码路径成本，"
+           "云上并发容量另属边界项，不互相冒充"),
+        ev("E3", "构建与质量门禁", gate,           first_match(r"\d+/\d+\s*阶段[^\n]*", gate["stdout"],
                        f"{checks['gate_stages']}/{checks['gate_stages']} 阶段"
                        if gate["exit_code"] == 0 else "未通过"),
            "L1", "失败即停，不吞退出码"),

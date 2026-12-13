@@ -20,7 +20,7 @@
 
 配套工具（不在本目录）：`scripts/codearts_tools.py`
 （`doctor` 环境体检 / `bootstrap` 一键骨架 / `split` / `index` / `verify` / `all`）、
-`scripts/ci_gate.py`（11 阶段门禁）、`../../申报材料/export_pdf.py`（PPTX → PDF 并校验页数）。
+`scripts/ci_gate.py`（13 阶段门禁）、`../../申报材料/export_pdf.py`（PPTX → PDF 并校验页数）。
 完整方案见 `docs/codearts_prompts.md`；命令里的 `python` 是代称，按 `doctor` 输出替换（§1.0）。
 
 ## 单一数据源
@@ -59,7 +59,7 @@ python scripts/codearts_tools.py split --check  # 提交前确认两边一致
 | --- | --- |
 | 提示词集、逐日排期、常驻约束、留痕模板与填写示范、单页作战台 | 已就绪 |
 | v2.0 进阶提示词（B0 / A0 / A1—A10）、常驻上下文改为指向现场快照 | 已就绪（仍非实操证据） |
-| 环境体检 doctor、一键骨架 bootstrap（18 个空模板文件）、11 阶段门禁 | 已就绪 |
+| 环境体检 doctor、一键骨架 bootstrap（18 个空模板文件）、13 阶段门禁 | 已就绪 |
 | **auto-deploy 真实排错链路归档**（`11_CodeArts使用记录/08_排错记录.md`、`09_开发日志.md`，含 3 张云上截图） | **已完成（基于真实工程记录，非客户端会话导出）** |
 | CodeArts **客户端**真实会话导出、七类编号过程截图 | 待团队实操 |
 | 采纳说明的真实内容（排错记录 / 开发日志已填真实内容） | 部分完成，采纳说明待补 |

@@ -69,6 +69,13 @@ MUTATIONS: list[tuple[str, str, str, str, str]] = [
     ("M15", "倒排面板把算出来的日期说成原文日期", "app/static/js/app.js",
      "日期为按依赖关系逆推的最晚开始时间，原文并未写出",
      "日期来自原文"),
+    # M16 专为「端到端任务成功率」这组断言设的：字段 F1 全绿的情况下，
+    # 只要推荐位不再过滤已截止通知，recall@5 与过期断言必须同时变红。
+    # 若注入后仍然全绿，说明那组断言只是摆设，等于没测。
+    ("M16", "推荐位不再过滤已截止通知（过期通知挤占首屏）",
+     "app/services/recommender.py",
+     'if scored["expired"] and not include_expired:',
+     'if False and scored["expired"] and not include_expired:'),
 ]
 
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".git", ".pytest_cache",

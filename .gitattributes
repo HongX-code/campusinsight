@@ -1,0 +1,31 @@
+# 行尾策略：只做定点约束，不做全仓库归一化。
+#
+# 为什么不写 `* text=auto eol=lf`：本仓库现有正文绝大多数是 CRLF，一条全局
+# 归一化规则会让 `git add --renormalize .` 一次性改写 93 个文件、约 1.8 万行，
+# 真实改动被埋进「全仓库重写」的噪声里，评审无法复核，也容易被误读成整体粘贴。
+#
+# EOL 翻车的根子已经在源头治了：scripts/scale_sync.py 回灌走 path.write_bytes()，
+# 不再经过 read_text/write_text 的通用换行模式，所以 .gitattributes 不再是唯一防线，
+# 只保留下面的定点规则兜住「必须逐字比对」的那几个文件。
+
+# 二进制：不要试图做行尾转换或文本 diff。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.zip binary
+*.pdf binary
+*.docx binary
+*.pptx binary
+*.xlsx binary
+*.bundle binary
+*.db binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+
+# 自检脚本本体：它是回灌与门禁的比对对象，行尾一旦被改成 CRLF，
+# git diff 就会出现数千行假改动（历史上出现过 4969 行噪声）。已归一到 LF，锁死。
+tests/test_smoke.py text eol=lf

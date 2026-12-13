@@ -31,6 +31,21 @@ SCALE_TARGETS = (
     "codearts/CodeArts实操作战台.html", "codearts/README.md",
     "codearts/templates/填写示例.md",
     "申报材料/build_ppt.py", "申报材料/fill_form.py",
+    # 这两份不在名单里的后果比「没同步」更隐蔽：apply_scale 只遍历 SCALE_TARGETS，
+    # 规则写了却永不执行，--check 也不报——静默失效，比漏一个数字难查得多。
+    ".codeartsdoer/AGENTS.md", "tests/test_smoke.py",
+)
+
+# 门禁阶段数出现在这些文件里：README、全部 docs/*.md、codearts 下的说明与提示词。
+# 与 codearts_tools.py 里「门禁阶段数口径」检查扫描的范围保持同一集合，
+# 否则会出现「检查报了漂移、回灌却看不见这份文件」的死角。
+STAGE_TARGETS = tuple(
+    ["README.md", "codearts/README.md", "codearts/templates/填写示例.md"]
+    # 交付件也要管：PPT 讲稿里写过「11 阶段门禁」，ci_gate 从 11 扩到 13 时
+    # 门禁没拦住——因为 STAGE_TARGETS 当时只覆盖 docs。踩过一次，补进来。
+    + ["申报材料/build_ppt.py", "申报材料/fill_form.py"]
+    + ["docs/%s" % p.name for p in sorted((ROOT / "docs").glob("*.md"))]
+    + ["codearts/prompts/%s" % p.name for p in sorted((ROOT / "codearts" / "prompts").glob("*.md"))]
 )
 
 # 门禁阶段数是最典型的「加了一行代码，材料里的数字就落后」：ci_gate.py 的 STAGES
@@ -39,6 +54,43 @@ SCALE_TARGETS = (
 GATE_PATTERN = (r"(?<![\d.])(\d{1,2})(?=\s*阶段\s*(?:\*\*)?\s*"
                 r"(?:门禁|全通过|，失败即停|构建与|ci_gate|（含环境体检）|\|))")
 GATE_RATIO_PATTERN = r"(\d{1,2})/(\d{1,2})(?=\s*阶段)"
+
+# 历史叙述要放过：「从 9 扩到 11」这类句子写的是当时的规模，回灌会把史料改坏，
+# 于是「门禁原来 8 阶段」这段演进线被抹平成「一直都是 12」。与 verify 用同一份提示词表。
+LEGACY_HINTS = (
+    "此前", "当时", "由 81", "扩到", "历史", "旧口径", "旧自检", "旧源码", "旧文档",
+    "旧性能", "旧值", "禁用", "不写", "不把", "不能", "不得", "禁止", "红线",
+    "冲突", "硬约束", "扫描", "应为 0", "说明性引用", "说明：", "示例", "见 §2",
+)
+
+STAGE_SUFFIX = r"(?:\*\*)?\s*(?:门禁|全通过|，失败即停|构建与|ci_gate|（含环境体检）|\|)"
+STAGE_ANY = re.compile(
+    r"(?<![\d.])(\d{1,2})(\s*/\s*)(\d{1,2})(?=\s*阶段)"
+    r"|(?<![\d.])(\d{1,2})(?=\s*阶段\s*" + STAGE_SUFFIX + r")")
+
+
+def sync_gate_stages(text: str, stages: int) -> tuple[str, int]:
+    """把「N 阶段」里的 N 改成实有阶段数，逐行处理以便放过历史叙述行。
+
+    为什么不用一条 num_rule：re.subn 的替换函数拿不到行上下文，没法判断
+    「这一行是不是在讲历史」。而这个工程的材料里同时存在「门禁 8 阶段」的
+    演进叙述和「门禁 12 阶段」的现状陈述，一刀切必然改坏一边。
+    """
+    out, n = [], 0
+    for line in text.split("\n"):
+        if any(h in line for h in LEGACY_HINTS):
+            out.append(line)
+            continue
+        def _r(m):
+            nonlocal n
+            if m.group(1) is not None:           # 「M/N 阶段」成对比
+                n += 1
+                return f"{stages}{m.group(2)}{stages}"
+            n += 1
+            return str(stages)
+        out.append(STAGE_ANY.sub(_r, line))
+    return "\n".join(out), n
+
 
 FRONT_FILES = {
     "html_lines": "app/templates/index.html",
@@ -120,6 +172,19 @@ def num_rule(rel: str, name: str, before: str, after: str, value: int, width: in
             lambda g, v=str(value): g.group(1) + v + g.group(2))
 
 
+def pair_rule(rel: str, name: str, before: str, mid: str, after: str,
+              a: int, b: int, width: int = 1):
+    """(文件, 说明, 正则, 替换)：把「before a mid b after」两个数字一起改名。
+
+    变异组数是成对出现的（M 组注入、M/ M 检出），只改其中一半比不改更糟：
+    「16 组，11/11 检出」这种半新半旧的口径，读起来像笔误，却比笔误更容易骗过人。
+    """
+    pattern = ("(" + re.escape(before) + r")\d{" + str(width) + r",5}(" + re.escape(mid)
+               + r")\d{" + str(width) + r",5}(" + re.escape(after) + ")")
+    return (rel, name, pattern,
+            lambda g, va=str(a), vb=str(b): g.group(1) + va + g.group(2) + vb + g.group(3))
+
+
 def build_rules(scale: dict, checks: dict) -> list[tuple]:
     n = int(checks["smoke_passed"])
     e = int(scale["endpoints"])
@@ -132,6 +197,10 @@ def build_rules(scale: dict, checks: dict) -> list[tuple]:
     v = int(scale.get("views") or 0)
     s = int(scale.get("screenshots") or 0)
     pp = int(scale.get("ppt_pages") or 0)
+    # 变异组数也要回灌：验证「断言可信」这件事本身有组数口径，从 11 组扩到 16 组时，
+    # 门禁和证据页都是现场采集的、自动跟着变，只有散在手写文档里的「11 组」留在旧值。
+    mx = int(checks.get("mutation_total") or 0)
+    md0 = int(checks.get("mutation_detected") or 0)
     R, A, C, D, Q, T = ("README.md", "docs/architecture.md", "docs/codearts_prompts.md",
                         "docs/design_compliance.md", "docs/requirements.md", "docs/test_report.md")
     G, H, P, F = ("scripts/ci_gate.py", "codearts/CodeArts实操作战台.html",
@@ -199,6 +268,14 @@ def build_rules(scale: dict, checks: dict) -> list[tuple]:
         (P, "指标卡自检数", r'"\d+\s*/\s*\d+",\s*"端到端自检',
          lambda g, v=str(n): '"' + v + ' / ' + v + '", "端到端自检'),
         num_rule(P, "工程文档份数", '"', ' 份 Markdown"],', int(scale["docs_md"]) + 1),
+        # PPT 里「11 组变异」的四处口径：指标卡、工程表格、工程页结论各一处。
+        # 之前只在 README / AGENTS / 测试报告里回灌，交付件漏了——门禁全绿、
+        # 证据页跟着现场走，只有 PPT 还印着上一轮的组数，答辩时正好被翻到。
+        # 注意同一页 1330 行是「11/11–11/13」的日期区间，所以匹配一律带上
+        # 「组」或「组业务缺陷变异检出」这类语义后缀，绝不能用裸的 11/11。
+        pair_rule(P, "指标卡变异组数", '"端到端自检", "', "/", " 组业务缺陷变异检出", md0, mx, width=1),
+        num_rule(P, "工程表格变异组数", '"', ' 组变异全部检出"', mx, width=1),
+        num_rule(P, "工程页变异结论", '"', ' 组变异测试全部让自检变红', mx, width=1),
         num_rule(F, "代码生成规模", "项目现有约 ", " 行源码、", total_approx),
         num_rule(F, "代码生成端点", " 行源码、", " 个路由端点", e),
         num_rule(F, "问题修复自检", "补上回归用例，", " 项端到端自检脚本可一键复现", n),
@@ -267,6 +344,15 @@ def build_rules(scale: dict, checks: dict) -> list[tuple]:
         num_rule("docs/platform_delivery.md", "视图数（共用前端）", "看板、采集 ", " 个视图共用", v, width=1),
         num_rule("docs/ui_design.md", "视图数（页面清单）", "## 5. 页面清单（", " 个视图）", v, width=1),
         num_rule("docs/ui_design.md", "截图数（截图清单）", "## 10. 截图清单（", " 张", s, width=1),
+        # ---- 变异组数（成对出现的地方用 pair_rule，避免「16 组 / 11 检」这种半新半旧）
+        num_rule("README.md", "变异组数（脚本表）", "注入 ", " 组真实缺陷", mx, width=1),
+        num_rule(".codeartsdoer/AGENTS.md", "变异组数（硬约束）", "主工程只读；", " 组缺陷必须全部", mx, width=1),
+        num_rule(C_adv, "变异组数（阶段说明）", "静默缺陷审计、", " 组变异测试", mx, width=1),
+        num_rule(T, "变异组数（T13 用例）", "临时副本注入 ", " 组真实业务缺陷", mx, width=1),
+        num_rule(T, "变异组数（复现命令）", "# ", " 组业务缺陷变异测试", mx, width=1),
+        pair_rule(T, "变异检出（T13 结论）", "修复后 ", "/", " 全部变红", md0, mx, width=1),
+        pair_rule(T, "变异检出（收口段）", "变异测试仍 ", "/", " 检出", md0, mx, width=1),
+        num_rule("tests/test_smoke.py", "变异组数（自检注释）", "不属于 ", " 组业务缺陷的检出对象", mx, width=1),
     ]
 
 
@@ -282,6 +368,12 @@ def apply_scale(verbose: bool = True, dry_run: bool = False) -> tuple[int, list[
     rules = build_rules(data["scale"], data["checks"])
     missing: list[str] = []
     changed = 0
+    # 护栏：规则指向的文件必须在扫描名单里。少了这一条，「规则写了但永不执行」
+    # 在 --check 里也是全绿——这正是 AGENTS.md / test_smoke.py 漂了一整轮才被发现的原因。
+    for rel in sorted({r[0] for r in rules} - set(SCALE_TARGETS)):
+        missing.append(f"{rel} :: 有回灌规则但不在 SCALE_TARGETS 名单内（规则不会执行）")
+        if verbose:
+            print(f"  ! {rel}: 有回灌规则但不在名单内，规则形同虚设")
     for rel in SCALE_TARGETS:
         path = path_of(rel)
         if not path.exists():
@@ -291,10 +383,18 @@ def apply_scale(verbose: bool = True, dry_run: bool = False) -> tuple[int, list[
             if verbose:
                 print(f"  {rel}: 文件不存在，已跳过")
             continue
-        text = path.read_text(encoding="utf-8")
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
         original = text
         own = [r for r in rules if r[0] == rel]
         hit = 0
+        # 门禁阶段数单独走一遍：逐行处理，历史叙述行不动（见 sync_gate_stages 注释）。
+        if rel in STAGE_TARGETS:
+            text, stage_n = sync_gate_stages(text, int(data["checks"]["gate_stages"]))
+            if stage_n:
+                hit += 1
+                if verbose:
+                    print(f"  {rel} :: 门禁阶段数 {stage_n} 处已同步")
         for _, name, pattern, repl in own:
             text, count = re.subn(pattern, repl, text)
             if count:
@@ -308,7 +408,11 @@ def apply_scale(verbose: bool = True, dry_run: bool = False) -> tuple[int, list[
                 changed += 1
             else:
                 try:
-                    path.write_text(text, encoding="utf-8")
+                    # 必须按原始字节写回：read_text/write_text 走的是「通用换行」模式，
+                    # 写回时会把 \n 统一翻译成 os.linesep。于是纯 LF 的 tests/test_smoke.py
+                    # 每次回灌都被整篇改成 CRLF——git diff 里 4969 行"改动"，真实内容只差两三行，
+                    # 真正的口径改动就此淹没在噪声里，评审也没法看出这一版到底改了什么。
+                    path.write_bytes(text.encode("utf-8"))
                     changed += 1
                 except OSError as exc:
                     # 工作区外的交付件可能被只读挂载或权限限制：如实报告，不中断其余文件。

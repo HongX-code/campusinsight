@@ -64,6 +64,12 @@ Page({
           score: x.score,
           level: x.level,
           levelText: x.level_text || '',
+          // 急办标记由后端判定（7 天内截止），这里只负责显示文案，
+          // 不在小程序端再算一遍天数——两端各算一次必然出现口径不一致。
+          urgent: !!x.deadline_urgent,
+          urgentText: x.deadline_urgent
+            ? (x.days_left === 0 ? '今天截止' : `剩 ${x.days_left} 天`)
+            : '',
           // 后端给的是 reasons（数组），取前两条作为一句话依据
           reason: (x.reasons || []).slice(0, 2).join('；'),
         }));

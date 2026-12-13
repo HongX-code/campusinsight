@@ -6,7 +6,7 @@
 
 第十一届华为 ICT 大赛 · 中国创新赛 · 赛题1：基于华为云产品打造 AI 创新应用。
 
-工程规模约 25500 行源码（Python 20200 + 前端 5257）。
+工程规模约 26500 行源码（Python 21200 + 前端 5280）。
 
 ---
 
@@ -79,7 +79,7 @@ gaoxiao-zhixun/
 ├── miniprogram/            # 微信小程序端（87 项检查，共用同一套后端接口）
 ├── scripts/                # 采集、导入、评测、截图、门禁、证据链
 ├── tools/                  # 结构体检：check_schema / lint_sql / scan_secrets
-├── tests/test_smoke.py     # 端到端自检（361 项，采集用例离线可跑）
+├── tests/test_smoke.py     # 端到端自检（373 项，采集用例离线可跑）
 ├── requirements.txt
 ├── run.py                  # 本地启动器（--check 体检 / --open 打开浏览器）
 └── start_server.sh / .bat  # 一键启动
@@ -196,7 +196,7 @@ curl -s http://<ECS_IP>/api/ai/status  # cache.kind 应为 DCS
 
 | 命令 | 作用 |
 | --- | --- |
-| `python scripts/mutation_audit.py` | 在临时副本注入 11 组真实缺陷，每组都必须让自检变红；主工程只读 |
+| `python scripts/mutation_audit.py` | 在临时副本注入 16 组真实缺陷，每组都必须让自检变红；主工程只读 |
 | `python scripts/evidence.py --collect` | 现场跑完校验，写 `docs/metrics.json`，回灌全部对外口径，生成证据总览 |
 | `python scripts/evidence.py --check` | 只读核对文档口径与磁盘实测是否一致 |
 | `python scripts/scale_sync.py --check` | 体检回灌规则的锚点是否仍然命中 |
@@ -207,14 +207,14 @@ curl -s http://<ECS_IP>/api/ai/status  # cache.kind 应为 DCS
 
 ```bash
 python scripts/crawl.py --all --limit 6 --save data/real_notices.json   # 抓真实通知（需联网）
-python tests/test_smoke.py                  # 361 项端到端自检（无需联网）
+python tests/test_smoke.py                  # 373 项端到端自检（无需联网）
 python scripts/evaluate.py                  # 开发集评测（24 份）
 python scripts/evaluate.py --set holdout    # 留出集评测（8 份）
 python scripts/real_audit.py                # 真实集质量审计
 python scripts/benchmark.py                 # 处理效率实测
 python scripts/capture.py                   # 一键重生成 24 张界面截图
 python scripts/reset_db.py                  # 改解析逻辑后重建演示数据
-python scripts/ci_gate.py                   # 11 阶段构建与质量门禁
+python scripts/ci_gate.py                   # 13 阶段构建与质量门禁
 python scripts/check_a11y.py                # 版式与可访问性静态自检
 python scripts/codearts_tools.py verify     # 交付件口径体检
 ```
@@ -423,7 +423,7 @@ python scripts/sanitize_demo_db.py --check
 
 | 要求 | 当前状态 | 说明 |
 | --- | --- | --- |
-| 使用华为云 CodeArts 代码智能体 | 工具链就绪，待实操留痕 | 提示词体系、逐日排期、独立提示词、留痕模板、单页作战台、环境体检、11 阶段门禁齐备；投喂前先跑 `codearts_tools.py doctor` 与 `index` |
+| 使用华为云 CodeArts 代码智能体 | 工具链就绪，待实操留痕 | 提示词体系、逐日排期、独立提示词、留痕模板、单页作战台、环境体检、13 阶段门禁齐备；投喂前先跑 `codearts_tools.py doctor` 与 `index` |
 | 关联 RDS 快速开通创建 | 已实现 | 改 `DATABASE_URL` 即切换 |
 | 关联 Redis 快速开通创建 | 已实现 | 改 `REDIS_URL` 即启用，未配置自动降级 |
 | 调用 MaaS 大模型 | 已实现 | OpenAI 兼容适配，未配密钥自动降级 |

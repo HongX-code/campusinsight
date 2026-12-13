@@ -24,6 +24,25 @@ GRADE_ALIAS = {
     "研一": "研究生", "研二": "研究生", "研三": "研究生", "博士": "研究生",
 }
 
+# 毕业年级。为什么必须单独一张表：「毕业生」不是「本科生」的同义词——
+# 双选会、毕业设计、就业协议这类通知写的是「毕业生」，大一新生根本不在范围内。
+# 早期 `_check_grade_hard` 把「毕业生」与「本科生」并列当同一层，结果
+# 毕业生专场被推给了新生（实测 5 个画像里大一那条误推就是它）。
+# 大四同时是本科生与毕业年级，研三同时是研究生与毕业年级，据此判定而不是取其一。
+GRADUATING_GRADES = {"大四", "研三"}
+
+# 学历层次 → 该层次覆盖的年级集合。判定「这条通知的年级限制是否覆盖我」
+# 只看这一张表，避免各处再写 if-else 拼条件。
+LEVEL_GRADES = {
+    "本科生": {"大一", "大二", "大三", "大四"},
+    "专科生": {"大一", "大二", "大三"},
+    "毕业生": set(GRADUATING_GRADES),
+    "研究生": {"研一", "研二", "研三"},
+    "硕士研究生": {"研一", "研二", "研三"},
+    "博士研究生": {"研一", "研二", "研三"},
+    "博士": {"研一", "研二", "研三"},
+}
+
 INTEREST_MAP = {
     "竞赛": "学科竞赛", "比赛": "学科竞赛", "学科竞赛": "学科竞赛", "科创": "学科竞赛",
     "奖学金": "奖助学金", "助学金": "奖助学金", "资助": "奖助学金",
@@ -84,6 +103,23 @@ def _grade_family(grade: str) -> str:
     return GRADE_ALIAS.get((grade or "").strip(), "")
 
 
+def _level_covers(grade: str, levels) -> bool:
+    """通知给出的学历层次集合，是否覆盖这个年级。
+
+    为什么不能写成「levels 里有『毕业生』就算过」：那等于说毕业生专场对
+    大一新生开放。每个层次都有一份它实际覆盖的年级，判定只能查 LEVEL_GRADES。
+    层次表里没有的写法（例如只写「教师」）一律不算覆盖，交给硬冲突处理，
+    宁可判「暂不符合」也不要错推一条学生根本没资格的通知。
+    """
+    g = (grade or "").strip()
+    if not g:
+        return False
+    for level in levels:
+        if g in LEVEL_GRADES.get(level, set()):
+            return True
+    return False
+
+
 def _check_target(user: dict, target: list[str]) -> tuple[str, str]:
     """返回 (结论, 理由)。结论取值：ok / conflict / unknown"""
     text = " ".join(target)
@@ -101,6 +137,19 @@ def _check_target(user: dict, target: list[str]) -> tuple[str, str]:
         if family == "研究生":
             return "ok", "通知面向研究生，与你当前学历层次一致"
         return "conflict", "通知仅面向研究生，你当前为本科生"
+
+    # 「毕业生」不是「本科生」的同义写法：双选会、就业协议、毕业设计只对
+    # 毕业年级开放。原来这里没有分支，会一路落到末尾的「需自行判断」，
+    # 于是毕业生专场被当成待定项推给了新生。判成硬冲突而不是待定，
+    # 因为毕业年级是能从档案直接核定的硬事实。
+    # 顺序很关键：必须排在「本科生」分支之前，否则「本科毕业生」会先命中
+    # 本科生分支，等于又把毕业生专场放给了大一。
+    if "毕业生" in text or "应届" in text:
+        if grade in GRADUATING_GRADES:
+            return "ok", f"通知面向毕业生，你当前为{grade}，属于应届范围"
+        if grade:
+            return "conflict", f"通知面向毕业生，你当前为{grade}，尚未到毕业年级"
+        return "maybe", "通知面向毕业生，未填写年级无法判定"
 
     if "本科生" in text or "本科" in text:
         if family == "研究生":
@@ -141,12 +190,11 @@ def _check_grade_hard(user: dict, req: list[str]) -> tuple[str, str]:
     if not grade:
         return "unknown", "尚未填写年级，无法核对通知的年级限制（%s）" % "、".join(req[:3])
     if levels:
-        if family == "研究生":
-            ok = any(x in ("研究生", "硕士研究生", "博士研究生") for x in levels)
+        # 逐层次核对，而不是只看「是不是研究生」：
+        # 「毕业生」与「本科生」覆盖的年级不同，混作一谈就会把毕业生专场推给新生。
+        if _level_covers(grade, levels):
+            pass
         else:
-            ok = "本科生" in levels or "毕业生" in levels
-        # 「本科生、研究生均可」这类会同时给出两个层次，任意命中即通过
-        if not ok:
             return "conflict", "通知限定 %s，你当前为 %s" % ("、".join(levels), grade)
     if concrete and grade not in concrete:
         return "conflict", "通知限定 %s，你当前为 %s" % ("、".join(concrete), grade)

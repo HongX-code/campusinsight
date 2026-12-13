@@ -87,7 +87,20 @@ EXPLORE_BONUS = 0.035
 # 探索的目标：首屏里希望出现的不同分类数，达到后不再给加成。
 EXPLORE_TARGET_CATEGORIES = 4
 
-ALGORITHM_VERSION = "fusion-v2"
+# ---- 时效前置 ----
+# 为什么要在融合分之外再插一级排序：
+#   融合分里内容占 0.50，时效只在 matcher 的 fit 里以 0.12 的权重间接生效。
+#   实测（2026-11-01 起 40 天 × 5 个画像 = 200 组）里，「适格且 7 天内截止」
+#   的通知只有 77.7% 能进前三条，会计/电信画像下「今天截止」会掉到第 6、第 9 位。
+#   可一旦误了报名就没有第二次机会，所以这不是分数问题而是业务优先级问题：
+#   截止日就是排序的第一顺位。调高 urgency 权重做不到这件事（0.12 抬到 0.3
+#   也只挪一两位，还污染了内容分的可解释性），因此显式前置。
+# 前置只占用前 URGENT_SLOTS 个位置，且不参与分类上限：能让学生错过的活的，
+#   不该为了"每个主题都露一面"而让位。超过槽位数的仍按融合分排队。
+URGENT_DAYS = 7
+URGENT_SLOTS = 3
+
+ALGORITHM_VERSION = "fusion-v3"
 
 
 def _user_interests(user: dict) -> set[str]:
@@ -405,6 +418,30 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
                 continue
             cand["explore"] = 0.0
             cand["value"] = cand["fusion"]
+    # ---- 时效前置：临期必办的通知抢在最前面，不参与分类上限 ----
+    # 位置由这里决定，展示分也要跟着抬——否则会出现「65 分排在 92 分上面」，
+    # 与「推荐指数与排序同源」的承诺自相矛盾，用户没法核对。
+    # 抬到本轮最高档而不是各自加固定分：同一档并列时列表读起来仍然是
+    # 「这几条都最急，具体看截止日」，而不是几条编造出来的精确分数。
+    urgent: list[dict] = []
+    for cand in recalled:
+        analysis = cand["analysis"]
+        day = safe_iso_date(analysis.get("deadline"))
+        # scored["expired"] 已经保证已截止的不在这里；只需要判剩余天数上限。
+        cand["days_left"] = None if day is None else (day - today).days
+        cand["deadline_urgent"] = (
+            cand["days_left"] is not None and 0 <= cand["days_left"] <= URGENT_DAYS
+        )
+    _urgent_pool = [c for c in recalled if c["deadline_urgent"]]
+    if _urgent_pool:
+        # 同日截止的按融合分排，保证同一档次序仍是「更相关的靠前」
+        _urgent_pool.sort(key=lambda c: (c["days_left"], -c["fusion"], c["notice"]["id"]))
+        urgent = _urgent_pool[:URGENT_SLOTS]
+        _band = max((c.get("value", c["fusion"]) for c in recalled), default=0.0)
+        for rank, cand in enumerate(urgent):
+            cand["urgent_rank"] = rank + 1
+            cand["value"] = round(max(cand.get("value", cand["fusion"]), _band), 4)
+
     # ---- MMR 重排：相关性优先，同分类到上限后重罚，把剩余位置让给别的主题 ----
     # 折扣项刻意做得很小，只用来打破近似同分的平局；真正的分类上限靠
     # MAX_PER_CATEGORY 生效——否则同分类的高分项会被硬压到低分项之后，
@@ -412,6 +449,15 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
     picked: list[dict] = []
     picked_categories: dict[str, int] = {}
     pool = list(recalled)
+    # 先把时效前置选中的条目按截止日升序落位，再让 MMR 在剩下的池子里挑。
+    # 它们同样计入分类计数，这样后面的 MMR 不会再把同一分类堆满。
+    for cand in urgent:
+        if len(picked) >= limit:
+            break
+        pool.remove(cand)
+        cand["picked_value"] = cand.get("value", cand["fusion"])
+        picked_categories[cand["category"]] = picked_categories.get(cand["category"], 0) + 1
+        picked.append(cand)
     while pool and len(picked) < limit:
         best_idx, best_val = 0, -1e9
         for idx, cand in enumerate(pool):
@@ -436,15 +482,16 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
         scored = cand["scored"]
         row = cand["notice"]
         extra = {**cand["signals"], "explore": cand.get("explore", 0.0)}
-        # 推荐指数：由融合分换算到 5~98。分两处修正才读得顺：
+        # 推荐指数：由排序键换算到 5~98。分两处修正才读得顺：
         # 1) 融合分实际很难过 0.75，直接当 0~1 用会得到「内容 89 却只给 41 分」，
         #    所以先除以满配参照值 FUSION_REFERENCE 再映射；
-        # 2) 用 fusion 而不是含 −0.5 分类重罚的 picked_value——罚分只是让位给
-        #    别的主题，不代表这条不值得看，算进去会让主数值陡掉。
+        # 2) 用 value（已有探索加成与时效前置的抬升）而不是裸 fusion——显示值
+        #    必须跟着实际排序键走，否则被前置到首位的「今天截止」会显示一个
+        #    比它下面还低的分，用户一眼就看穿列表是编的。
         # 顺序单调靠累计最小值保证：MMR 选中的顺序本来就是相关性递减的，
         # 遇到探索加成造成的轻微回升时压平到上一格，列表依然自上而下不升。
         _raw = SCORE_MIN + (SCORE_MAX - SCORE_MIN) * max(
-            0.0, min(1.0, cand["fusion"] / FUSION_REFERENCE))
+            0.0, min(1.0, cand.get("value", cand["fusion"]) / FUSION_REFERENCE))
         prev_rank = items[-1]["rank_index"] if items else SCORE_MAX
         rank_index = int(min(round(_raw), prev_rank))
         items.append({
@@ -457,6 +504,11 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
             "fusion": cand["fusion"],
             "explore": cand.get("explore", 0.0),
             "value": cand.get("value", cand["fusion"]),
+            # 前端据此画「今天截止 / 仅剩 N 天」标签。只有真的被前置过的条目
+            # 才带 urgent_rank，避免把「7 天内但没挤进前三」的也标成最急。
+            "deadline_urgent": bool(cand.get("deadline_urgent")),
+            "days_left": cand.get("days_left"),
+            "urgent_rank": cand.get("urgent_rank"),
             "signals": cand["signals"],
             "top_signal": cand.get("top_signal", "content"),
             "category": scored["category"],
@@ -477,6 +529,7 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
         "popular": len(popular),
         "semantic_centroid_terms": len(centroid),
         "explored": len(set(explored)),
+        "urgent": len(urgent),
     }
     meta = {
         "candidate_total": len(notices),
@@ -493,6 +546,9 @@ def recommend(user: dict, notices: list[dict], limit: int = DEFAULT_LIMIT,
         "signals": signals_meta,
         "algorithm": ALGORITHM_VERSION,
         "explore_bonus": EXPLORE_BONUS,
+        # 时效前置的口径一并返回，前端标签与文档说明都从这里读，避免各处手写阈值
+        "urgent_days": URGENT_DAYS,
+        "urgent_slots": URGENT_SLOTS,
     }
     return {"items": items, "meta": meta}
 

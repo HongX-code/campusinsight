@@ -414,22 +414,32 @@ def mobile_bootstrap(
                     "deadline_kind": analysis.get("deadline_kind", ""),
                 })
 
-        if len(matched) < 5:
-            prof = {
-                "id": user.id,
-                "grade": user.grade,
-                "major": user.major,
-                "interests": _load(user.interests, []),
+        # 不能在这里只收前 5 条就停：通知是按入库顺序遍历的，一条「今天截止」
+        # 可能排在第 40 条，先截断再排序等于让它永远进不了首屏。
+        # 先全收（match 级别本身已经筛掉大部分），排序后再截断到 5 条。
+        prof = {
+            "id": user.id,
+            "grade": user.grade,
+            "major": user.major,
+            "interests": _load(user.interests, []),
+        }
+        item = match_one(prof, {"id": n.id, "category": n.category}, analysis)
+        if item["level"] == "match":
+            item["notice"] = {
+                "id": n.id,
+                "title": n.title,
+                "category": n.category,
+                "deadline": analysis.get("deadline"),
             }
-            item = match_one(prof, {"id": n.id, "category": n.category}, analysis)
-            if item["level"] == "match":
-                item["notice"] = {
-                    "id": n.id,
-                    "title": n.title,
-                    "category": n.category,
-                    "deadline": analysis.get("deadline"),
-                }
-                matched.append(item)
+            # 与 Web 端推荐保持同一口径：7 天内截止的必办通知要能被看见。
+            # 小程序首屏只放 5 条，若纯按 score 排，一条「今天截止」很容易
+            # 被内容更契合但下个月才截止的通知挤出首屏——而首屏之外的小程序
+            # 列表还要多点一次，漏掉的概率比 Web 更高。
+            _dl = safe_iso_date(analysis.get("deadline"))
+            item["days_left"] = (_dl - today).days if _dl is not None else None
+            item["deadline_urgent"] = (
+                item["days_left"] is not None and 0 <= item["days_left"] <= 7)
+            matched.append(item)
 
     tasks = db.scalars(
         select(UserTask)
@@ -439,7 +449,13 @@ def mobile_bootstrap(
     task_todo = sum(1 for t in tasks if t.status != "done")
 
     agenda.sort(key=lambda x: x["deadline"])
-    matched.sort(key=lambda x: -x["score"])
+    # 时效优先：先按「是否 7 天内截止」分组，再组内按分数降序。
+    # 用两段排序而不是在分数上加时效分，是为了让「为什么这条排第一」
+    # 能用一句话说清（它快截止，而不是它分数高），学生不会觉得排序是玄学。
+    matched.sort(key=lambda x: (not x.get("deadline_urgent"),
+                                x.get("days_left") if x.get("deadline_urgent") else 0,
+                                -x["score"]))
+    matched = matched[:5]
 
     return {
         "user": {

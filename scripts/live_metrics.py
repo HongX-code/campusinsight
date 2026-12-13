@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.database import models as M  # noqa: E402
 from app.database.connection import SessionLocal  # noqa: E402
+from app.serializers import analysis_to_dict  # noqa: E402
 from app.services import interest, persona, recommender  # noqa: E402
 
 
@@ -39,13 +40,20 @@ def _user_dict(u) -> dict:
 
 
 def build_batch(db) -> tuple[list[dict], dict]:
-    """把 notices + notice_analysis 拼成 recommend() 要的形状。"""
+    """把 notices + notice_analysis 拼成 recommend() 要的形状。
+
+    这里必须走 serializers.analysis_to_dict，不能自己拼字典：本脚本原先写的是
+    `major_limit`，而 matcher 读的是 `grade_requirement` / `major_requirement`，
+    于是硬冲突永远判不出来（vetoed 恒为 0、召回虚高 5 条），实测值与接口返回
+    对不上——**测量脚本的口径错，比被测代码错更危险**，因为材料是照它写的。
+    """
     rows = db.query(M.Notice).all()
     analyses = {a.notice_id: a for a in db.query(M.NoticeAnalysis).all()}
     batch = []
     for n in rows:
         a = analyses.get(n.id)
-        if a is None:
+        analysis = analysis_to_dict(a)
+        if analysis is None:
             batch.append({"id": n.id, "category": n.category,
                           "publish_time": n.publish_time, "analysis": None})
         else:
@@ -54,18 +62,8 @@ def build_batch(db) -> tuple[list[dict], dict]:
                 "category": n.category,
                 "publish_time": n.publish_time,
                 "title": n.title,
-                "analysis": {
-                    "actionable": getattr(a, "actionable", True),
-                    "deadline": getattr(a, "deadline", None),
-                    "target": getattr(a, "target", None),
-                    "major_limit": getattr(a, "major_limit", None),
-                    "conditions": getattr(a, "conditions", None),
-                    "materials": getattr(a, "materials", None),
-                    "summary": getattr(a, "summary", None),
-                    "genre": getattr(a, "genre", None),
-                    "title": n.title,
-                    "content": n.content,
-                },
+                "content": n.content,
+                "analysis": dict(analysis, title=n.title, content=n.content),
             })
     return batch, analyses
 
@@ -93,7 +91,10 @@ def main() -> int:
         if hasattr(persona, "build_persona"):
             try:
                 prof = persona.build_persona(user, signals)
-                persona_name = prof.get("profile") or prof.get("name") or prof.get("label")
+                # build_persona 返回的是 stage / stage_label（"行为驱动"），
+                # 原写法找 profile / name / label 三个都不存在，于是档位恒为 None。
+                persona_name = (prof.get("stage_label") or prof.get("stage")
+                                or prof.get("profile"))
                 if hasattr(persona, "adapt_weights"):
                     weights = persona.adapt_weights(prof)
                     if isinstance(weights, tuple):  # 兼容 (weights, note)
@@ -117,11 +118,17 @@ def main() -> int:
             "persona": persona_name or meta.get("persona"),
             "candidates": candidates,
             "recalled": recalled,
-            "shown": args.limit,
+            # 首屏条数按实际返回算，不能直接用参数 limit：召回只有 5 条时，
+            # limit=6 也上不了 6 条，写成 6 就是把上限当成了实际值。
+            "shown": len(items),
             "notices_in_db": len(batch),
             "skipped": skipped,
             "skipped_total": total_skipped,
-            "weights": {k: round(float(v), 4) for k, v in (meta.get("weights") or weights or {}).items()},
+            # 打印六路融合权重而不是七因子权重：材料里那句「内容 0.42 / 语义 0.20 /
+            # 行为 0.18」说的是融合权重，原写法取 meta.weights（七因子）会印出
+            # target 0.28 这种与正文对不上的数，读的人会以为材料写错了。
+            "weights": {k: round(float(v), 4)
+                        for k, v in (meta.get("fusion_weights") or {}).items()},
         }
 
         if args.json:

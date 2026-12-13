@@ -68,3 +68,33 @@
 | 大模型链路耗时 | 需 MaaS 密钥与网络，且受服务端排队影响 | 密钥到位后 |
 
 > 所有数字均由本脚本现场计时产生；脚本不写入任何预设常量结果。
+
+<!-- LOADTEST:BEGIN 由 scripts/loadtest.py --write-doc 生成，勿手改 -->
+
+## 6. 接口并发压测（真实 uvicorn 进程）
+
+第 4 节用 TestClient 走的是进程内调用，不含网络与序列化开销。本节另起一个真实
+uvicorn 进程，用固定并发打稳态请求，量的是「一次请求多久回来」。
+
+| 项 | 值 |
+| --- | --- |
+| 并发连接 | 8 |
+| 请求总数 | 200（每端点 40 次，另预热丢弃） |
+| 总耗时 | 5.45 s |
+| 错误数 | 0 |
+| 最慢端点 | GET /api/users/1/recommendations |
+| 最慢端点 P95 | 306.5 ms |
+
+| 端点 | P50 (ms) | P95 (ms) | P99 (ms) | 错误 |
+| --- | --- | --- | --- | --- |
+| GET /api/notices?limit=6 | 103.1 | 137.5 | 146.2 | 0 |
+| GET /api/users/1/recommendations | 222.1 | 306.5 | 321.9 | 0 |
+| GET /api/users/1/agenda | 134.0 | 161.4 | 169.2 | 0 |
+| GET /api/dashboard/stats | 142.4 | 162.0 | 170.3 | 0 |
+| POST /api/qa/ask | 179.7 | 227.2 | 233.7 | 0 |
+
+> 口径：本机单机、单进程 uvicorn、SQLite、规则引擎，无 Redis / 反向代理 / TLS。
+> 它衡量应用代码路径的成本，**不是云上并发容量**——云上并发需在 ECS + RDS 规格下另压，
+> 属 `docs/metrics.json` 的边界项。预热轮次已从结果中剔除，避免把冷启动算成接口耗时。
+
+<!-- LOADTEST:END -->

@@ -78,7 +78,7 @@ v1.x 的 P1—P10 写清了「要做什么」，但没有统一约束「允许�
 
 ### 0.3 近三轮新增的工程能力，没有进入 CodeArts 的任务清单
 
-启动链路加固、检查工具静默缺陷审计、11 组变异测试、现场证据链与口径自动回灌，
+启动链路加固、检查工具静默缺陷审计、16 组变异测试、现场证据链与口径自动回灌，
 这些能力已经落盘，但 v1.x 的任务提示词里没有对应项。智能体接手时不知道它们的存在，
 很可能「好心」把行级豁免改回整文件白名单、把弱断言再加回来、或者手工改 README 数字。
 
@@ -210,7 +210,7 @@ python scripts/codearts_tools.py bootstrap --check
 13. 不删除质量证据报告里的边界清单；无证据的事项留在边界里。
 
 【状态边界】
-已验证：本地启动链路、端到端自检、变异检出率、11 阶段门禁、交付件口径体检、
+已验证：本地启动链路、端到端自检、变异检出率、13 阶段门禁、交付件口径体检、
         提示词单一数据源、提交骨架完整性、本地 HTTP 端点巡检。
 待补齐：CodeArts 真实会话导出与七类带日期截图、五类留痕记录的真实内容、
         队名 / 队员 / 指导教师 / 联系方式等占位替换。
@@ -293,7 +293,7 @@ python scripts/mutation_audit.py                 # 退出码 0；全部变异被
 python scripts/evidence.py --collect             # 退出码 0；E1—E9 退出码全 0
 python scripts/evidence.py --check               # 退出码 0；口径与磁盘一致
 python scripts/codearts_tools.py all             # 退出码 0；只读自检无 FAIL
-python scripts/ci_gate.py                        # 退出码 0；11 阶段全通过
+python scripts/ci_gate.py                        # 退出码 0；13 阶段全通过
 ```
 
 仅在改动范围涉及对应资产时才额外跑：`split --check`（提示词）、`bootstrap --check`（骨架）、
@@ -843,7 +843,7 @@ docs/质量证据总览.html 里有一份明确列出的边界清单。
 | 10 | `python scripts/codearts_tools.py bootstrap --check` | 退出码 0，18 个文件齐全 | 骨架缺文件；幂等不得覆盖已填内容 |
 | 11 | `python scripts/codearts_tools.py verify` | 退出码 0，无 FAIL | 口径 / 旧值 / 端点数 / 资产完整性有问题 |
 | 12 | `python scripts/codearts_tools.py all` | 退出码 0 | 只读自检全集有红项 |
-| 13 | `python scripts/ci_gate.py` | 退出码 0，11 阶段全通过 | 构建质量门禁；失败即停 |
+| 13 | `python scripts/ci_gate.py` | 退出码 0，13 阶段全通过 | 构建质量门禁；失败即停 |
 | 14 | `python run.py --check` | 退出码 0，打印正确访问地址 | 端口被占用 / 依赖缺失 / 通配地址告警 |
 | 15 | 启动后逐路径 HTTP GET | 8 个端点全 200 | 服务未起或某接口 5xx |
 | 16 | `python ../../申报材料/build_ppt.py` | 退出码 0，24 页 | 模板或依赖问题；先查 Office 占用 |
@@ -856,7 +856,7 @@ docs/质量证据总览.html 里有一份明确列出的边界清单。
 | --- | --- | --- | --- |
 | E1 | 端到端业务自检 | L1 | N 项通过 / 0 失败 |
 | E2 | 自检变异检出率 | L3 | 全部变异被检出 |
-| E3 | 构建与质量门禁 | L1 | 11/11 阶段 |
+| E3 | 构建与质量门禁 | L1 | 13/13 阶段 |
 | E4 | 交付件口径体检 | L2 | N 项 / 失败 0 |
 | E5 | 提示词单一数据源 | L2 | 11 份逐字一致 |
 | E6 | 提交骨架完整性 | L2 | 18 个文件齐全 |

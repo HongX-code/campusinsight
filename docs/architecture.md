@@ -144,6 +144,7 @@ level(match/maybe/no) + score + factors[](逐项 raw/weight/contribution/state/n
 | 召回 | 剔除未解析、新闻稿（`actionable=False`）、**已加入待办**、已截止、硬冲突、同标题重复副本 | 每个跳过项都计数进 `meta.skipped`（含 `engaged` 桶），可解释"为什么没推这条"；用户已经加进待办的通知不再占推荐位 |
 | 画像 | 用待办过的通知与点开看过的通知分别建 TF-IDF 质心（待办 0.6 / 浏览 0.4），再与兴趣词向量按 0.75 / 0.25 混合；待办走 90 天、浏览走 45 天半衰期权重，并按证据量级调整六路权重 | 没有待办时不退化成空画像——浏览记录顶上；两者都没有才退化为兴趣词向量 |
 | 融合 | 六路信号按**自适应权重**加权求和 | 权重恒和为 1，内容匹配始终占主导（基准 0.50），见下表 |
+| 时效前置 | 把 **7 天内截止且本人适格** 的通知取最多 3 条提到列表最前面，名额内按截止日由近到远 | 前置位必须**连续占据头部**并带上 `urgent_rank`，前端据此显示「今天截止 / 剩 N 天」，用户能看出排第一的依据是截止日而非分数；`URGENT_DAYS=7`、`URGENT_SLOTS=3` 全部由后端下发（`meta.urgent_days/urgent_slots`），前端不写死阈值 |
 | 探索 | 按用户+日期的确定性种子，给兴趣之外的类目加小加成 | `EXPLORE_BONUS=0.035`，上限明确，避免"探索"变成噪声 |
 | 重排 | MMR 多样性打散 | `MAX_PER_CATEGORY=2` 硬上限；多样性折扣只用于**打破近似同分平局**；卡片显示的 `rank_index` 把融合分除以 `FUSION_REFERENCE=0.75` 映射到 5~98 并以上一条为上限压平，保证列表单调不升 |
 | 精排 | 模型看前 8 条候选重排，并给出「为什么推给你」 | 三条硬守卫：模型不可用→规则理由；返回候选之外的编号→整段丢弃；返回条数不足半数→整段丢弃 |
@@ -209,8 +210,8 @@ embedding 服务。
 
 接口侧把分解过程全部暴露出来，便于核对：`GET /api/users/{id}/recommendations` 每项带
 `signals{content,semantic,cosine,behavior,browse,peer,popular}` 与 `fusion/explore/value`，
-`meta` 带 `signals{engaged,browse,co_engaged,popular,semantic_centroid_terms,explored}`、`fusion_weights`
-与 `algorithm="fusion-v2"`；`GET /api/recommendation-model` 返回七因子、六路融合、六段流程三组说明，
+`meta` 带 `signals{engaged,browse,co_engaged,popular,semantic_centroid_terms,explored,urgent}`、`fusion_weights`、`urgent_days/urgent_slots`
+与 `algorithm="fusion-v3"`；`GET /api/recommendation-model` 返回七因子、六路融合、六段流程三组说明，
 另附 `browse`（45 天半衰期、四档停留深度）与 `persona`（五档阶段）供界面说明算法。
 浏览上报走 `POST /api/users/{id}/views/{notice_id}`（带 `dwell_seconds` 与 `source`），
 `GET /api/users/{id}/views` 只返回数量与深度结论，不返回具体看过哪条。
@@ -545,9 +546,9 @@ CMS 常把数字、单位、日期分别包进 `<span>`，`get_text("\n")` 之�
 点击任一「原文依据」由 `jumpToEvidence()` 在通知原文中黄色高亮（`.content-box mark`）并滚动定位，
 从而在界面上形成「AI 结论 → 结构化信息 → 原文证据」的完整闭环。设计变量、组件规范与截图检查要点见 `docs/ui_design.md`。
 
-工程规模与验证口径：源码约 **25500 行**（Python 20200 + 前端 5257，其中 HTML 648 / JS 2784 / CSS 1825）、**53 个路由端点**
+工程规模与验证口径：源码约 **26500 行**（Python 21200 + 前端 5280，其中 HTML 648 / JS 2795 / CSS 1837）、**53 个路由端点**
 （其中 `/api/*` 49 个：JSON 接口 47 个 + iCal 订阅 2 个；另 4 个为页面 `/` 与 PWA 入口 `favicon.ico` / `manifest.webmanifest` / `sw.js`）、**14 类结构化字段**（总控文档 8.2）、
-文体 3 类、`deadline_kind` 7 类；端到端自检 **361 项全通过**（`tests/test_smoke.py`，
+文体 3 类、`deadline_kind` 7 类；端到端自检 **373 项全通过**（`tests/test_smoke.py`，
 本轮新增 [13] 组「结构化字段契约、规则校验与人工审核闭环」）；界面截图 **24 张**、Markdown 文档 **22 份**（`docs/` 下 21 份 + 根目录 README；新增 `docs/codearts_prompts_advanced.md`）。
 评测语料为构造集 24 + 留出 8、真实采集集 42 份 / 7 栏目；双集指标见 `docs/evaluation_result.md`、
 `docs/holdout_result.md`，真实集分文体口径见 `docs/real_audit.md`。

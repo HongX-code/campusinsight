@@ -16,7 +16,7 @@
 
 核对口径：以 `python tests/test_smoke.py`、`scripts/evaluate.py`、`scripts/real_audit.py`、
 `scripts/benchmark.py`、`scripts/capture.py` 的实际输出为准；界面项以 `docs/shot-*.png` 为准。
-当前规模：**53 个路由端点**（其中 `/api/*` 49 个：JSON 接口 47 个 + iCal 订阅 2 个；另 4 个为页面 `/` 与 PWA 入口）、约 **25500 行源码**（Python 20200 + 前端 5257，不含文档）、**361 项端到端自检全通过**、**24 张界面截图**、Markdown 文档 **22 份**（`docs/` 下 21 份 + 根目录 README；新增 `docs/codearts_prompts_advanced.md`）。另有 `codearts/` 下的 1 份资产说明、11 份独立提示词、5 份留痕模板、1 份填写示范与 1 个单页实操作战台，属**方案资产**，不计入交付文档数。
+当前规模：**53 个路由端点**（其中 `/api/*` 49 个：JSON 接口 47 个 + iCal 订阅 2 个；另 4 个为页面 `/` 与 PWA 入口）、约 **26500 行源码**（Python 21200 + 前端 5280，不含文档）、**373 项端到端自检全通过**、**24 张界面截图**、Markdown 文档 **22 份**（`docs/` 下 21 份 + 根目录 README；新增 `docs/codearts_prompts_advanced.md`）。另有 `codearts/` 下的 1 份资产说明、11 份独立提示词、5 份留痕模板、1 份填写示范与 1 个单页实操作战台，属**方案资产**，不计入交付文档数。
 
 ---
 
@@ -159,3 +159,15 @@
 | 原文依据点击 → 通知原文黄色高亮并滚动定位（AI 结论 → 结构化信息 → 原文证据） | `app/static/js/app.js` `jumpToEvidence()`、`.content-box mark` | `shot-evidence.png`、T5 原文依据高亮检查 | ✅ |
 | 截止时间状态系统（正常绿 / 临近橙 / 紧急红 / 已截止灰 / 未识别）与规则校验审核三态 `.check-panel` | `app/static/js/app.js` `deadlineInfo()`、`app/static/css/style.css` `.dl-*` / `.check-panel` | `shot-notices.png`、`shot-review.png` | ✅ |
 | 24 张界面截图一键重生成 | `scripts/capture.py`、`docs/shot-*.png` | `python scripts/capture.py`、`docs/test_report.md` 第 7 节 | ✅ |
+
+## 8. 本轮（v1.5）推荐时效与毕业生判定
+
+这两项不是「加功能」，是**修掉了两处会让学生真的用错结论的缺陷**，所以单列一节。
+
+| 变更 | 之前（缺陷） | 现在 | 验证方式 |
+| --- | --- | --- | --- |
+| 毕业生判定 | `_check_grade_hard` 把「毕业生」与「本科生」并列当同一层，`_check_target` 里「毕业生」没有分支、落到「需自行判断」——结果**双选会公告被推给了大一新生**（实测 N23 误推） | 新增 `GRADUATING_GRADES={"大四","研三"}` 与 `LEVEL_GRADES` 层次→年级表，`_level_covers()` 逐层核对；`_check_target` 的「毕业生/应届」分支排在「本科生」之前，未到毕业年级判硬冲突而非待定 | `scripts/eval_e2e.py` 大一画像 recall 0.80→1.00、误推归零；`tests/test_smoke.py` 端到端「无误推不适格画像」 |
+| 时效前置 | 排序键只有 `fusion`，一条**今天截止**的必办通知会掉到第 6、第 9 位（实测），因为内容契合度不等于「现在该办」 | 新增 `URGENT_DAYS=7` / `URGENT_SLOTS=3`：7 天内截止且适格的取最多 3 条**连续**置于列表头部，名额内按截止日由近到远；`ALGORITHM_VERSION` 升 `fusion-v3`；items 新增 `deadline_urgent / days_left / urgent_rank`，`meta` 下发 `urgent_days / urgent_slots` | `eval_e2e.py --check` 新增**急办前三到达率 = 1.000**（此前 0.777）；`test_smoke.py` 4 条新断言锁住「只放 7 天内 / 连续占头 / 按截止日有序」 |
+| 首屏截断缺陷 | 小程序 `/api/mobile/bootstrap` 边遍历边 `len(matched) < 5` 截断，入库顺序靠后的急办通知**永远进不了首屏** | 先全量排序再截断到 5 条；`matched` 补 `days_left / deadline_urgent`，与 Web 端同一口径 | `test_smoke.py` 4 条新断言：≤5 条且带时效字段、标记与天数自洽、急办排前、急办内按截止日有序 |
+| 前端告知 | 用户看不出「为什么这条内容契合不如下面却排第一」 | Web 端 `.rsig-urgent` 标签（今天截止 / 剩 N 天，含深色模式）、小程序端 `tag-danger` 标签；miniprogram 不在客户端重算天数 | `app.js` / `style.css` / `index.wxml` / `index.js` |
+| 实测口径缺陷 | `scripts/live_metrics.py` 自己拼 analysis 字典，把硬冲突字段写成 `major_limit`，而 matcher 读的是 `major_requirement` / `grade_requirement` —— 于是 `vetoed` 恒为 0、召回虚高 5 条（脚本说召回 11 条，接口只有 5 条），而**申报材料的三处数字是照这个脚本写的** | 改为复用 `serializers.analysis_to_dict()`，与接口同一份序列化；首屏条数改取实际返回长度而非参数 `limit`；融合权重改取 `meta.fusion_weights`（原取七因子权重，与正文口径不同） | `test_smoke.py` 新增「实测脚本拼出的 analysis 与接口同键」断言；`--json` 输出与 `/api/users/1/recommendations` 逐字段一致 |
